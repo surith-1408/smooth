@@ -29,7 +29,7 @@ The first version of this fork. It has all of Smooth 0.4.1, what was added to th
 - A click on the cover or the title of what is playing goes to the program that plays it.
 - Windows seem to go on behind the bar: where one comes up to it, the strip shows it as if below frosted glass, without covering any of it.
   On the desktop there is nothing but the wallpaper. *Settings → Look → Behind the bar* also has a frosted wallpaper, or nothing.
-- The accent can follow the one of Windows: the W next to the colours.
+- The accent can follow the one of Windows, or the cover of the music that plays: W and ♪ next to the colours.
 
 ## 0.4.1
 

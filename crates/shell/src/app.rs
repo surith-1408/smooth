@@ -63,6 +63,8 @@ pub enum Tick {
     Settle,
     /// Look at what is above the bar.
     Floor,
+    /// Take on the colour of the music, or give it up.
+    Tune,
     /// Icons of what is being started hop again.
     Hop,
     Switcher,
@@ -148,6 +150,8 @@ pub struct Run {
 
 /// In the settings, in place of a colour: the one of Windows.
 pub const WINDOWS: &str = "windows";
+/// The one of the album cover while music plays, otherwise that of the wallpaper.
+pub const MUSIC: &str = "music";
 
 pub struct App {
     pub gfx: Rc<Gfx>,
@@ -171,6 +175,8 @@ pub struct App {
     walls: HashMap<isize, Rc<Bitmap>>,
     /// How often to look soon again at what is above the bar: things are still moving.
     floor_soon: u8,
+    /// The accent that comes from the music.
+    tune: Option<Color>,
     /// How full each limit was at the last look: account, limit, length.
     used_up: HashMap<(String, String, i64), f32>,
     /// When T3 Code last wrote something.
@@ -285,6 +291,7 @@ impl App {
             lister: wins::Lister::default(),
             walls: HashMap::new(),
             floor_soon: 0,
+            tune: None,
             used_up: HashMap::new(),
             agents_at: None,
             hover: None,
@@ -579,6 +586,11 @@ impl App {
             }
             Tick::Haul => self.haul(),
             Tick::Floor => self.floor(),
+            Tick::Tune => {
+                self.tune = self.tune_now();
+                self.look();
+                self.recolour();
+            }
             Tick::Settle => {
                 if let Some((h, l)) = self.settling.take() {
                     wins::settle(h, &l);
@@ -883,6 +895,13 @@ impl App {
                 }
                 st.track = t;
                 self.dirty |= topic::MEDIA;
+                // The title comes before the cover, and between two songs there is a moment without any. A pause is
+                // often a short one too.
+                match self.tune_now() {
+                    c if c == self.tune => self.cancel(Tick::Tune),
+                    Some(_) => self.later(Tick::Tune, 500),
+                    None => self.after(Tick::Tune, 5000),
+                }
             }
             Msg::Levels(v) => {
                 st.levels = v;
@@ -1119,7 +1138,11 @@ impl App {
             Theme::Light => false,
             Theme::Auto => sys.dark,
         };
-        let own = if cfg.look.accent == WINDOWS { util::windows_accent().map(smooth_core::color::rgb) } else { Color::parse(&cfg.look.accent) };
+        let own = match cfg.look.accent.as_str() {
+            WINDOWS => util::windows_accent().map(smooth_core::color::rgb),
+            MUSIC => self.tune,
+            hex => Color::parse(hex),
+        };
         let accent = own.unwrap_or(self.st.accent);
         self.motion = Motion {
             style: if cfg.look.style == MotionStyle::Calm { Style::Calm } else { Style::Springy },
@@ -1139,17 +1162,26 @@ impl App {
     fn wallpaper_glass(&self) -> bool {
         self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && !util::win11())
     }
+    /// What the accent would be by the music that plays now. A grey cover has none to give.
+    fn tune_now(&self) -> Option<Color> {
+        let on = self.st.cfg.look.accent == MUSIC && self.st.track.as_ref().is_some_and(|t| t.playing);
+        self.st.cover.as_ref().filter(|_| on)?.2.map(smooth_core::color::calm)
+    }
     pub fn restyle(&mut self) {
+        self.recolour();
+        for s in &mut self.screens {
+            let _ = s.no_floor(self.motion);
+        }
+        self.look_at_floor();
+    }
+    /// Paint everything in the colours there are now.
+    fn recolour(&mut self) {
         let solid = self.solid();
         let use_wall = self.wallpaper_glass();
         for s in &mut self.screens {
             let wall = self.walls.get(&s.m.id).filter(|_| use_wall);
             let _ = s.restyle(&self.st, self.motion, solid, wall);
         }
-        for s in &mut self.screens {
-            let _ = s.no_floor(self.motion);
-        }
-        self.look_at_floor();
         self.dirty = topic::ALL;
     }
     /// Something has changed above the bar. It may take a moment to get to its place, so look more than once.
@@ -2011,6 +2043,7 @@ impl App {
         self.unsaved.config = true;
         self.after(Tick::Save, 400);
         if was.look != now.look || was.general.language != now.general.language {
+            self.tune = self.tune_now();
             if was.look.font != now.look.font {
                 self.gfx.shared.set_family(&now.look.font);
             }

@@ -455,31 +455,30 @@ const EXAMPLE: &str = r#"{"name": "Budget", "windows": [{"label": "Tokens", "use
 fn accent(l: &mut List) {
     let st = l.ui.st;
     let cur = st.cfg.look.accent.clone();
-    let Some(q) = l.row(tr("Accent"), tr("Automatic follows the wallpaper, W follows Windows"), 321.0) else { return };
+    let Some(q) = l.row(tr("Accent"), tr("A: wallpaper, ♪: album cover, W: Windows"), 352.0) else { return };
     let c = l.ui.c;
-    let choices = ["", crate::app::WINDOWS, "#7aa2f7", "#a78bfa", "#f472b6", "#fb7185", "#fb923c", "#facc15", "#4ade80", "#2dd4bf"];
+    let choices = ["", crate::app::MUSIC, crate::app::WINDOWS, "#7aa2f7", "#a78bfa", "#f472b6", "#fb7185", "#fb923c", "#facc15", "#4ade80", "#2dd4bf"];
     let mut x = q.right();
     for hex in choices.iter().rev() {
         let r = rect(x - 28.0, q.cy() - 13.0, 26.0, 26.0);
         x -= 31.0;
-        let of_windows = *hex == crate::app::WINDOWS;
-        let col = if of_windows { smooth_platform::util::windows_accent().map(smooth_core::color::rgb) } else { smooth_core::color::Color::parse(hex) }.unwrap_or(st.accent);
+        // Those that come from somewhere have a letter.
+        let (from, sign, name) = match *hex {
+            "" => (None, "A", tr("Automatic")),
+            crate::app::MUSIC => (st.cover.as_ref().and_then(|c| c.2).map(smooth_core::color::calm), "♪", tr("Music")),
+            crate::app::WINDOWS => (smooth_platform::util::windows_accent().map(smooth_core::color::rgb), "W", "Windows"),
+            hex => (smooth_core::color::Color::parse(hex), "", hex),
+        };
+        let col = from.unwrap_or(st.accent);
         l.ui.p.circle(r.cx(), r.cy(), 10.0, col);
-        if hex.is_empty() || of_windows {
+        if !sign.is_empty() {
             let ink = if col.luminance() > 0.2 { smooth_core::color::rgb(0x101014) } else { smooth_core::color::Color::WHITE };
-            l.ui.center(if of_windows { "W" } else { "A" }, r, 11.0, 600, ink);
+            l.ui.center(sign, r, 11.0, 600, ink);
         }
         if *hex == cur {
             l.ui.p.ring(r.cx(), r.cy(), 12.6, 1.8, 1.0, c.text, c.text);
         }
         let v = hex.to_string();
-        let name = if hex.is_empty() {
-            tr("Automatic")
-        } else if of_windows {
-            "Windows"
-        } else {
-            hex
-        };
         l.ui.spot(r, name, 13.0, Act::Set(Rc::new(move |c| c.look.accent = v.clone()))).role = Role::Radio(*hex == cur);
     }
 }

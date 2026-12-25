@@ -104,7 +104,14 @@ pub fn accent(rgba: &[u8]) -> Option<Color> {
 /// Same hue, in the range where it works as an accent on dark and light glass.
 pub fn vivid(c: Color) -> Color {
     let (h, s, l) = c.hsl();
-    let mut out = Color::from_hsl(h, s.clamp(0.55, 0.85), l.clamp(0.58, 0.68));
+    readable(Color::from_hsl(h, s.clamp(0.55, 0.85), l.clamp(0.58, 0.68)))
+}
+/// The same with less of it, for a colour that comes and goes by itself, as that of the music does.
+pub fn calm(c: Color) -> Color {
+    let (h, s, l) = c.hsl();
+    readable(Color::from_hsl(h, (s * 0.75).clamp(0.4, 0.6), l.clamp(0.6, 0.7)))
+}
+fn readable(mut out: Color) -> Color {
     // Blues and violets look darker than their lightness says.
     for _ in 0..8 {
         if out.contrast(rgb(0x131318)) >= 5.0 {
@@ -205,6 +212,16 @@ impl Palette {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_calm_colour_is_the_same_only_quieter() {
+        for h in (0..360).step_by(15) {
+            let v = vivid(Color::from_hsl(h as f32, 0.9, 0.4));
+            let c = calm(v);
+            let ((a, s, _), (b, t, _)) = (v.hsl(), c.hsl());
+            assert!((a - b).abs().min(360.0 - (a - b).abs()) < 3.0 && t < s, "{h}: {v:?} {c:?}");
+            assert!(c.contrast(rgb(0x131318)) >= 4.9, "{h}");
+        }
+    }
     #[test]
     fn hsl_round_trip() {
         for c in [0x336699, 0xffcc00, 0x10ff80, 0x7f7f7f, 0xd76689] {
