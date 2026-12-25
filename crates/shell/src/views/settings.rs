@@ -457,7 +457,7 @@ fn accent(l: &mut List) {
     let cur = st.cfg.look.accent.clone();
     let Some(q) = l.row(tr("Accent"), tr("A: wallpaper, ♪: album cover, W: Windows"), 352.0) else { return };
     let c = l.ui.c;
-    let choices = ["", crate::app::MUSIC, crate::app::WINDOWS, "#7aa2f7", "#a78bfa", "#f472b6", "#fb7185", "#fb923c", "#facc15", "#4ade80", "#2dd4bf"];
+    let choices = ["", MUSIC, WINDOWS, "#7aa2f7", "#a78bfa", "#f472b6", "#fb7185", "#fb923c", "#facc15", "#4ade80", "#2dd4bf"];
     let mut x = q.right();
     for hex in choices.iter().rev() {
         let r = rect(x - 28.0, q.cy() - 13.0, 26.0, 26.0);
@@ -465,8 +465,8 @@ fn accent(l: &mut List) {
         // Those that come from somewhere have a letter.
         let (from, sign, name) = match *hex {
             "" => (None, "A", tr("Automatic")),
-            crate::app::MUSIC => (st.cover.as_ref().and_then(|c| c.2).map(smooth_core::color::calm), "♪", tr("Music")),
-            crate::app::WINDOWS => (smooth_platform::util::windows_accent().map(smooth_core::color::rgb), "W", "Windows"),
+            MUSIC => (st.cover.as_ref().and_then(|c| c.2).map(smooth_core::color::calm), "♪", tr("Music")),
+            WINDOWS => (smooth_platform::util::windows_accent().map(smooth_core::color::rgb), "W", "Windows"),
             hex => (smooth_core::color::Color::parse(hex), "", hex),
         };
         let col = from.unwrap_or(st.accent);

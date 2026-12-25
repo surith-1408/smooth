@@ -5,6 +5,11 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
 
+/// In place of an accent colour: the one of Windows.
+pub const WINDOWS: &str = "windows";
+/// The one of the album cover while music plays, otherwise that of the wallpaper.
+pub const MUSIC: &str = "music";
+
 macro_rules! choice {
     ($(#[$m:meta])* $n:ident { $($v:ident),+ }) => {
         $(#[$m])*
@@ -151,7 +156,7 @@ pub struct Look {
     pub glass: Glass,
     /// 0.3 (clear) – 0.95 (nearly solid).
     pub tint: f32,
-    /// `#rrggbb`; empty follows the wallpaper.
+    /// `#rrggbb`, `WINDOWS` or `MUSIC`; empty follows the wallpaper.
     pub accent: String,
     pub font: String,
     pub style: MotionStyle,
@@ -396,7 +401,8 @@ impl Config {
             }
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
-        if !self.look.accent.is_empty() && Color::parse(&self.look.accent).is_none() {
+        let a = self.look.accent.as_str();
+        if !["", WINDOWS, MUSIC].contains(&a) && Color::parse(a).is_none() {
             self.look.accent.clear();
         }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
@@ -454,5 +460,8 @@ mod tests {
     fn values_are_clamped() {
         let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");
         assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "", 2));
+        for good in ["", WINDOWS, MUSIC, "#7aa2f7"] {
+            assert_eq!(Config::parse(&format!("[look]\naccent = \"{good}\"\n")).look.accent, good);
+        }
     }
 }

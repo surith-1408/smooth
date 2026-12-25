@@ -12,6 +12,7 @@ use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, Behind, Config, Edge, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, Theme};
+use smooth_core::config::{MUSIC, WINDOWS};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::release::{Memory, News, Version};
@@ -147,11 +148,6 @@ pub struct Run {
     /// Only on these screens: the first is bit 0. None of them means whatever the settings say.
     pub screens: u32,
 }
-
-/// In the settings, in place of a colour: the one of Windows.
-pub const WINDOWS: &str = "windows";
-/// The one of the album cover while music plays, otherwise that of the wallpaper.
-pub const MUSIC: &str = "music";
 
 pub struct App {
     pub gfx: Rc<Gfx>,
