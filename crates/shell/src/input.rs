@@ -53,7 +53,7 @@ const WINDOW_DRAG: f32 = 14.0;
 const NOTCH: f32 = 92.0;
 
 /// How long the pointer rests on an island until its card comes, in milliseconds.
-const PEEK: u64 = 700;
+const PEEK: u64 = 450;
 
 impl App {
     fn index(&self, win: isize) -> Option<usize> {
