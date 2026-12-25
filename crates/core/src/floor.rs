@@ -39,7 +39,7 @@ pub fn frost(bgra: &[u8], (w, h): (usize, usize), to: (usize, usize), flip: bool
         for (x, out) in row.iter_mut().enumerate() {
             let (x0, x1) = (x * w / tw, ((x + 1) * w / tw).max(x * w / tw + 1));
             for sy in y0..y1 {
-                for q in bgra[(sy * w + x0) * 4..(sy * w + x1) * 4].chunks_exact(4) {
+                for q in bgra[(sy * w + x0) * 4..(sy * w + x1) * 4].as_chunks::<4>().0 {
                     (0..3).for_each(|i| out[i] += q[i] as f32);
                 }
             }
@@ -86,7 +86,7 @@ mod tests {
         let (w, h) = (1920, 90);
         // Dark on the left, white on the right, with black letters all over it and a red line at the bottom.
         let mut p = vec![255u8; w * h * 4];
-        for (i, q) in p.chunks_exact_mut(4).enumerate() {
+        for (i, q) in p.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let (x, y) = (i % w, i / w);
             let c = if x < 960 {
                 [40, 30, 30]
