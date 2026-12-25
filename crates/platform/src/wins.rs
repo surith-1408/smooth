@@ -2,6 +2,7 @@
 use crate::util::{file_stem, hwnd, id, process_path, reg_keys, reg_text, text};
 use crate::Post;
 use smooth_core::layout::land;
+use smooth_core::layout::Snap;
 use smooth_core::{rect, Rect};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -225,6 +226,8 @@ pub struct Landing {
     /// Its real place, which includes the invisible edges that are there to be grabbed.
     place: Rect,
     maximized: bool,
+    /// It takes half of the screen.
+    pub half: bool,
 }
 fn from(r: RECT) -> Rect {
     rect(r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32)
@@ -250,7 +253,15 @@ pub fn landing(h: isize, x: i32, y: i32) -> Option<Landing> {
         let (old, new) = (info(was)?, info(to)?);
         let hidden = IsIconic(w).as_bool();
         let maximized = IsZoomed(w).as_bool() || hidden && p.flags.contains(WPF_RESTORETOMAXIMIZED);
-        if maximized && !hidden && was == to {
+        let work = from(new.rcWork);
+        // Only a window that can change its size has any use for half a screen.
+        let sizes = GetWindowLongPtrW(w, GWL_STYLE) as u32 & WS_THICKFRAME.0 != 0;
+        let snap = smooth_core::layout::snap((x as f32, y as f32), work).filter(|_| sizes);
+        let half = match snap {
+            Some(Snap::Half(r)) => Some(r),
+            _ => None,
+        };
+        if half.is_none() && maximized && !hidden && was == to {
             return None;
         }
         let mut place = from(p.rcNormalPosition);
@@ -261,7 +272,7 @@ pub fn landing(h: isize, x: i32, y: i32) -> Option<Landing> {
             place = from(r);
             if r == old.rcMonitor {
                 let all = from(new.rcMonitor);
-                return (was != to).then_some(Landing { monitor: id_of(to), seen: all, place: all, maximized });
+                return (was != to).then_some(Landing { monitor: id_of(to), seen: all, place: all, maximized, half: false });
             }
             let mut q = RECT::default();
             if DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32).is_ok() {
@@ -270,9 +281,30 @@ pub fn landing(h: isize, x: i32, y: i32) -> Option<Landing> {
         }
         let k = dpi(to) / dpi(was);
         let [l, t, r, b] = edges;
-        let seen = land(((place.w - l - r) * k, (place.h - t - b) * k), (x as f32, y as f32), from(new.rcWork));
+        let seen = half.unwrap_or_else(|| land(((place.w - l - r) * k, (place.h - t - b) * k), (x as f32, y as f32), work));
         let place = rect(seen.x - l * k, seen.y - t * k, seen.w + (l + r) * k, seen.h + (t + b) * k);
-        Some(Landing { monitor: id_of(to), seen: if maximized { from(new.rcWork) } else { seen }, place, maximized })
+        let maximized = half.is_none() && (maximized || snap == Some(Snap::Whole));
+        Some(Landing { monitor: id_of(to), seen: if maximized { work } else { seen }, place, maximized, half: half.is_some() })
+    }
+}
+/// How wide the invisible edges of a window are can only be told once it is no longer maximised. So look again a moment
+/// after it was moved, and take away what is left between it and its half of the screen.
+pub fn settle(h: isize, l: &Landing) {
+    unsafe {
+        let w = hwnd(h);
+        let (mut r, mut q) = (RECT::default(), RECT::default());
+        if !l.half || IsIconic(w).as_bool() || IsZoomed(w).as_bool() || GetWindowRect(w, &mut r).is_err() {
+            return;
+        }
+        if DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32).is_err() {
+            return;
+        }
+        let (r, q, s) = (from(r), from(q), l.seen);
+        if (q.x - s.x).abs().max((q.y - s.y).abs()).max((q.w - s.w).abs()).max((q.h - s.h).abs()) < 1.0 {
+            return;
+        }
+        let (x, y) = (s.x - (q.x - r.x), s.y - (q.y - r.y));
+        let _ = SetWindowPos(w, None, x as i32, y as i32, (s.w + r.w - q.w) as i32, (s.h + r.h - q.h) as i32, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
     }
 }
 /// Move it there. `false` when Windows does not allow it, because the program

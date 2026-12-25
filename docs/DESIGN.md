@@ -185,7 +185,8 @@ screen it touches, so between two screens each shows its part. The outline is wh
 letting go changes nothing: over the bar, over the place the preview came from, or on the same screen for a maximised window.
 
 `wins::landing` works that out from the window as it is now, and `wins::move_to` does it. An ordinary window keeps its size,
-corrected for the scale of the other screen, and its invisible edges do not count. A maximised one has to be restored first:
+corrected for the scale of the other screen, and its invisible edges do not count. Near the left or right edge
+it takes that half of the screen, at the top all of it (`core::layout::snap`). A maximised one has to be restored first:
 Windows keeps it on its screen otherwise. Everything is posted, never sent, so a program that hangs cannot take the bar with it.
 
 The live picture is moved, not registered again, or it would blink with every step of the mouse.

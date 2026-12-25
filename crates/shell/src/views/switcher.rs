@@ -40,6 +40,7 @@ pub fn draw(ui: &mut Ui) {
     }
     let ((wide, _), tiles) = tiles(st, ui.ctx);
     let left = a.cx() - wide / 2.0;
+    let mut closes = vec![];
     for (i, (hwnd, tile)) in st.switch.iter().zip(tiles).enumerate() {
         let Some(win) = st.wins.iter().find(|x| x.hwnd == *hwnd) else { continue };
         let id = st.owner.get(hwnd).cloned().unwrap_or_default();
@@ -54,6 +55,7 @@ pub fn draw(ui: &mut Ui) {
         let mut t = rect(r.x + 10.0, r.y + 5.0, r.w - 14.0, 22.0);
         ui.picture(&IconRef::App(id.clone()), t.cut_left(18.0).center(17.0, 17.0));
         t.cut_left(7.0);
+        closes.push((t.cut_right(22.0).center(22.0, 22.0), format!("{} {}", tr("Close"), win.title), *hwnd));
         ui.text(&win.title, t, 12.0, if on { 600 } else { 400 }, if on { c.text } else { c.dim });
         let shot = rect(r.x + 7.0, r.y + 30.0, r.w - 14.0, r.h - 37.0);
         ui.p.fill(shot, 11.0, c.card);
@@ -62,5 +64,9 @@ pub fn draw(ui: &mut Ui) {
         } else {
             ui.out.thumbs.push((*hwnd, shot));
         }
+    }
+    // After all windows, so that these keep their order for the arrow keys.
+    for (r, name, hwnd) in closes {
+        ui.icon_button(r, g::CLOSE, &name, Act::CloseWindow(hwnd));
     }
 }

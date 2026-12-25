@@ -27,6 +27,26 @@ pub fn row<K: Copy>(items: &[Item<K>], width: f32, gap: f32) -> Vec<Placed<K>> {
     out
 }
 
+/// The part of a screen a window takes when it is let go near an edge.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Snap {
+    /// The left or the right half.
+    Half(Rect),
+    /// At the top: all of it.
+    Whole,
+}
+/// `work`: the screen without the bar. The sides are generous, since that is where most windows are taken; the top is not,
+/// or one could not move a window up there.
+pub fn snap(at: (f32, f32), work: Rect) -> Option<Snap> {
+    let (side, half) = (work.w * 0.1, (work.w / 2.0).round());
+    match at {
+        (x, _) if x < work.x + side => Some(Snap::Half(rect(work.x, work.y, half, work.h))),
+        (x, _) if x >= work.right() - side => Some(Snap::Half(rect(work.x + half, work.y, work.w - half, work.h))),
+        (_, y) if y < work.y + work.h * 0.03 => Some(Snap::Whole),
+        _ => None,
+    }
+}
+
 /// Pictures of the given shapes (width over height) side by side in rows, as wide as there is room before another row
 /// begins, every row in the middle. All are equally high: `high`, or as much less as it takes to stay within `room`.
 /// `more`: what a tile needs around its picture. Returns the size of it all and the tiles in it.
@@ -129,6 +149,17 @@ pub fn land(size: (f32, f32), at: (f32, f32), work: Rect) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn windows_snap_to_the_edges() {
+        // Also on a screen to the left of the main one, and one with an odd width.
+        for work in [rect(0.0, 0.0, 1920.0, 1130.0), rect(-1367.0, 40.0, 1367.0, 700.0)] {
+            let at = |x: f32, y: f32| snap((work.x + work.w * x, work.y + work.h * y), work);
+            let (Some(Snap::Half(l)), Some(Snap::Half(r))) = (at(0.02, 0.5), at(0.98, 0.5)) else { panic!("no halves") };
+            assert_eq!((l.x, r.right(), l.right()), (work.x, work.right(), r.x), "nothing between them, nothing left over");
+            assert_eq!((l.h, r.h), (work.h, work.h));
+            assert_eq!((at(0.5, 0.01), at(0.5, 0.5), at(0.2, 0.9)), (Some(Snap::Whole), None, None));
+        }
+    }
     #[test]
     fn pictures_fill_the_width_first() {
         let more = (22.0, 45.0);

@@ -143,7 +143,11 @@ impl App {
                 wins::activate(h);
             }
             Act::CloseWindow(h) => {
-                wins::close(h);
+                if self.panel() == Some(&What::Switcher) {
+                    self.close_switched(h);
+                } else {
+                    wins::close(h);
+                }
                 self.after(Tick::Windows, 200);
             }
 

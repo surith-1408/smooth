@@ -145,6 +145,21 @@ impl App {
                         self.grab = Grab::Island(i);
                         self.drag_island(n, i, x);
                     }
+                    // Out of the switcher, with Alt still down or not. That ends the switching.
+                    (Slot::Sheet, None) if far > WINDOW_DRAG && self.panel() == Some(&What::Switcher) => {
+                        let (place, px, py) = (*place, *px, *py);
+                        let Some((Act::Window(win), r)) = self.screens[n].spot(Slot::Sheet, place).map(|(s, r)| (s.act.clone(), r)) else { return };
+                        self.feel(n, Slot::Sheet, place, None);
+                        self.end_switch();
+                        self.point(n, None);
+                        util::pressed(VK_ESCAPE);
+                        self.grab = Grab::Window;
+                        // The card has a size of its own, so it is held at the same part of it.
+                        let (w, h) = crate::views::widgets::PREVIEW;
+                        let grip = ((px - r.x) / r.w * w, (py - r.y) / r.h * h);
+                        self.shown.cargo = Some(Cargo { win, at: self.last, grip, home: Rect::default(), to: None });
+                        self.haul();
+                    }
                     (Slot::Pop, None) if far > WINDOW_DRAG && matches!(self.panel(), Some(What::Windows(_))) => {
                         let (place, px, py) = (*place, *px, *py);
                         let Some((Act::Window(win), r)) = self.screens[n].spot(Slot::Pop, place).map(|(s, r)| (s.act.clone(), r)) else { return };
@@ -212,6 +227,10 @@ impl App {
         if wins::move_to(win, &to) {
             if !self.run.hands_off {
                 wins::front(win);
+            }
+            if to.half {
+                self.settling = Some((win, to));
+                self.later(Tick::Settle, 300);
             }
             self.after(Tick::Windows, 200);
         } else {
@@ -1059,6 +1078,22 @@ impl App {
         keys::SWITCHING.store(false, Relaxed);
         self.forget_switch();
     }
+    /// Close a window from the switcher, and go on with the others.
+    pub fn close_switched(&mut self, h: isize) {
+        wins::close(h);
+        let at = self.st.switch.iter().position(|x| *x == h);
+        self.st.switch.retain(|x| *x != h);
+        self.switch_all.retain(|x| *x != h);
+        // What was chosen stays chosen.
+        if at.is_some_and(|i| i < self.st.selected) {
+            self.st.selected -= 1;
+        }
+        self.st.selected = self.st.selected.min(self.st.switch.len().saturating_sub(1));
+        self.dirty |= topic::VIEW;
+        if self.switch_all.is_empty() {
+            self.end_switch();
+        }
+    }
     pub fn go_there(&mut self) {
         keys::SWITCHING.store(false, Relaxed);
         self.key(keys::Key::SwitchDone);
@@ -1080,11 +1115,7 @@ impl App {
             VK_UP | VK_DOWN => return self.go_switcher(if k == VK_UP { -1.0 } else { 1.0 }),
             VK_DELETE => {
                 if let Some(h) = self.st.switch.get(self.st.selected).copied() {
-                    wins::close(h);
-                    self.st.switch.retain(|x| *x != h);
-                    self.switch_all.retain(|x| *x != h);
-                    self.st.selected = self.st.selected.min(self.st.switch.len().saturating_sub(1));
-                    self.dirty |= topic::VIEW;
+                    self.close_switched(h);
                 }
                 return;
             }
@@ -1111,7 +1142,7 @@ impl App {
         let Some((n, slot)) = self.front() else { return };
         let Some(s) = self.screens[n].surface(slot) else { return };
         let Some(here) = s.page.out.spots.get(self.st.selected).map(|s| s.r) else { return };
-        let best = s.page.out.spots.iter().enumerate().filter(|(_, s)| (s.r.y - here.y) * dy > 1.0).min_by(|a, b| {
+        let best = s.page.out.spots.iter().enumerate().filter(|(_, s)| matches!(s.act, Act::Window(_)) && (s.r.y - here.y) * dy > 1.0).min_by(|a, b| {
             let d = |r: &Rect| (r.y - here.y).abs() * 10.0 + (r.cx() - here.cx()).abs();
             d(&a.1.r).total_cmp(&d(&b.1.r))
         });

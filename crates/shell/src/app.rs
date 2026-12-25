@@ -59,6 +59,8 @@ pub enum Tick {
     Reveal,
     /// Is the window on the pointer still wanted there?
     Haul,
+    /// Look at a window again that was moved.
+    Settle,
     /// Icons of what is being started hop again.
     Hop,
     Switcher,
@@ -159,6 +161,8 @@ pub struct App {
     lister: wins::Lister,
     /// Windows in the order they were used, the last one first.
     pub recent: Vec<isize>,
+    /// A window that was just given half of a screen.
+    pub settling: Option<(isize, wins::Landing)>,
     walls: HashMap<isize, Rc<Bitmap>>,
     /// The colours of the wallpaper of each screen.
     hazes: HashMap<isize, Rc<Bitmap>>,
@@ -291,6 +295,7 @@ impl App {
             before: 0,
             passing: None,
             recent: vec![],
+            settling: None,
             active: false,
             tray_menu: None,
             covered: vec![],
@@ -568,6 +573,11 @@ impl App {
                 }
             }
             Tick::Haul => self.haul(),
+            Tick::Settle => {
+                if let Some((h, l)) = self.settling.take() {
+                    wins::settle(h, &l);
+                }
+            }
             Tick::Look => {
                 self.look_around();
                 self.after(Tick::Look, 2000);
