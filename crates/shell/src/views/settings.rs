@@ -225,6 +225,9 @@ fn rows(l: &mut List, p: Page) {
                 picks!(cfg.look.music, look.music; tr("Waves") => Show::Waves, tr("Bars") => Show::Bars, tr("Both") => Show::Both, tr("Nothing") => Show::Off),
             );
             if cfg.look.music != Show::Off {
+                if cfg.look.music != Show::Bars {
+                    l.pick(tr("On a beat"), tr("The waves change sides, or swell and sink back"), picks!(cfg.look.music_beat, look.music_beat; tr("Swing") => Beat::Swing, tr("Pulse") => Beat::Pulse));
+                }
                 if let Some(q) = l.row(tr("Movement"), tr("How far it goes up and down"), 230.0) {
                     let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
                     l.ui.slider(r, cfg.look.music_swing, None, tr("Movement"), Slide::Swing);
@@ -234,7 +237,7 @@ fn rows(l: &mut List, p: Page) {
                 l.pick(
                     tr("Colours from"),
                     tr("The album cover, the open windows and the wallpaper"),
-                    picks!(cfg.look.music_colours, look.music_colours; tr("All three") => Mix::All, tr("Album and windows") => Mix::Windows, tr("Album") => Mix::Album),
+                    picks!(cfg.look.music_colours, look.music_colours; tr("All three") => Mix::All, tr("Album + windows") => Mix::Windows, tr("Album") => Mix::Album),
                 );
             }
             l.section(tr("Motion"));

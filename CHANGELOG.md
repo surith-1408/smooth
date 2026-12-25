@@ -17,9 +17,9 @@ The first version of this fork. It has all of Smooth 0.4.1, what was added to th
 ### New
 
 - The bar moves to your music: waves, bars, or both, with a halo around the islands if you like. Each beat plucks the waves like
-  strings. The colours are a mix of the album cover, the windows that are open and the wallpaper, and all of it shows dimly through the
-  islands. It fades out when the music stops. *Settings → Appearance → While music plays* has the choices, a slider for how far it
-  moves, and switches it off.
+  strings, or makes them swell if you prefer that. The colours are a mix of the album cover, the windows that are open and the
+  wallpaper, and all of it shows dimly through the islands. It fades out when the music stops. *Settings → Appearance → While music
+  plays* has the choices, a slider for how far it moves, and switches it off.
 
 ### Better
 

@@ -11,7 +11,7 @@ use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::show::{Bars, Plan, Ribbon, Show};
 use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
 use smooth_core::color::Color;
-use smooth_core::config::{Edge, Island, Show as Kind};
+use smooth_core::config::{Beat, Edge, Island, Show as Kind};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
 use smooth_platform::image::Pixels;
@@ -142,6 +142,7 @@ type Ground = (Pixels, Vec<(i32, i32)>, bool);
 #[derive(Clone, Copy, PartialEq)]
 struct Stage {
     kind: Kind,
+    pulse: bool,
     halo: bool,
     through: bool,
     top: bool,
@@ -358,7 +359,7 @@ impl Overlay {
 
     fn stage_for(&self, st: &State) -> Stage {
         let l = &st.cfg.look;
-        Stage { kind: l.music, halo: l.music_halo, through: l.music_through, top: st.cfg.bar.edge == Edge::Top, device: self.gfx.generation() }
+        Stage { kind: l.music, pulse: l.music_beat == Beat::Pulse, halo: l.music_halo, through: l.music_through, top: st.cfg.bar.edge == Edge::Top, device: self.gfx.generation() }
     }
     pub fn performing(&self) -> bool {
         self.stage.as_ref().is_some_and(|s| s.2)
@@ -384,6 +385,7 @@ impl Overlay {
             scale: self.scale,
             hangs: want.top,
             stops: &stops,
+            pulse: want.pulse,
             ribbons: shapes.iter().filter(|_| waves).map(|(length, speed, level, at)| Ribbon { length: *length, speed: *speed, level: *level, at }).collect(),
             bars: matches!(kind, Kind::Bars | Kind::Both).then_some(Bars { parts: 12, strength: if waves { 0.5 } else { 0.9 }, high: &show::bar, by: &|part, k| show::moved_by(part, 12, k) }),
             halo: want.halo.then_some(if waves { 0.75 } else { 0.9 }),
@@ -404,10 +406,10 @@ impl Overlay {
         self.dress(true)
     }
     /// Ribbons that change sides.
-    pub fn pluck(&self, which: &[Option<bool>]) {
+    pub fn pluck(&self, which: &[Option<smooth_core::show::Pluck>]) {
         if let Some(s) = self.stage.as_ref().filter(|s| s.2) {
-            for (n, up) in which.iter().enumerate().filter_map(|(n, up)| Some((n, (*up)?))) {
-                let _ = s.1.pluck(n, up);
+            for (n, p) in which.iter().enumerate().filter_map(|(n, p)| Some((n, (*p)?))) {
+                let _ = s.1.pluck(n, p.up, p.beat);
             }
         }
     }

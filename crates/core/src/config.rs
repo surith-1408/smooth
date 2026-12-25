@@ -59,6 +59,10 @@ choice!(
     /// Where its colours come from: the album cover, with the windows, and with the wallpaper too.
     Mix { All, Windows, Album }
 );
+choice!(
+    /// What a beat does to the waves: they swing to the other side, or swell and sink back.
+    Beat { Swing, Pulse }
+);
 choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
@@ -178,6 +182,7 @@ pub struct Look {
     /// It can be seen through the islands.
     pub music_through: bool,
     pub music_colours: Mix,
+    pub music_beat: Beat,
     /// How far it moves, 0–1.
     pub music_swing: f32,
 }
@@ -310,6 +315,7 @@ impl Default for Look {
             music_halo: false,
             music_through: true,
             music_colours: Mix::All,
+            music_beat: Beat::Swing,
             music_swing: 0.8,
         }
     }

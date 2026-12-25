@@ -116,6 +116,13 @@ impl Ribbon {
     }
 }
 
+/// A ribbon is plucked: to which side, and whether there was a beat or it only took too long.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pluck {
+    pub up: bool,
+    pub beat: bool,
+}
+
 /// Listens for beats. Each ribbon belongs to a part of the music and changes sides when something new sounds there.
 #[derive(Clone, Debug, Default)]
 pub struct Strings([Listener; RIBBONS.len()]);
@@ -127,8 +134,8 @@ struct Listener {
     up: bool,
 }
 impl Strings {
-    /// `seconds` since the last time. Which side each ribbon goes to, if it goes.
-    pub fn hear(&mut self, levels: &[f32; 5], seconds: f32) -> [Option<bool>; RIBBONS.len()] {
+    /// `seconds` since the last time. What happens to each ribbon, if anything does.
+    pub fn hear(&mut self, levels: &[f32; 5], seconds: f32) -> [Option<Pluck>; RIBBONS.len()] {
         // Faster than this looks nervous. And a long note should not freeze the picture.
         const SOON: f32 = 0.24;
         const LATE: f32 = 1.3;
@@ -143,7 +150,7 @@ impl Strings {
             l.before = v;
             go.then(|| {
                 (l.since, l.up) = (0.0, !l.up);
-                l.up
+                Pluck { up: l.up, beat }
             })
         })
     }
@@ -228,12 +235,13 @@ mod tests {
             let t = n as f32 / 30.0;
             let kick = (-(t * 2.0).fract() * 4.0).exp();
             let go = s.hear(&[0.5 + 0.45 * kick, 0.8, 0.0, 0.0, 0.0], 1.0 / 30.0);
-            (0..2).for_each(|i| at[i].extend(go[i].map(|up| (t, up))));
+            (0..2).for_each(|i| at[i].extend(go[i].map(|p| (t, p.up, p.beat))));
             assert_eq!(go[2..], [None, None], "nothing moves to silence");
         }
         let bass = &at[0][1..];
         assert!((17..=20).contains(&bass.len()) && bass.iter().all(|b| (b.0 * 2.0 + 0.01).fract() < 0.2), "{bass:?}");
         assert!(bass.windows(2).all(|w| w[0].1 != w[1].1), "from side to side");
+        assert!(bass.iter().all(|b| b.2) && at[1][1..].iter().all(|b| !b.2));
         assert!((6..=9).contains(&at[1].len()), "slowly, without beats");
     }
     #[test]

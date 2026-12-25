@@ -42,6 +42,8 @@ pub struct Plan<'a> {
     /// Where the colours lie, 0–1.
     pub stops: &'a [f32],
     pub ribbons: Vec<Ribbon<'a>>,
+    /// They swell when plucked instead of changing sides.
+    pub pulse: bool,
     pub bars: Option<Bars<'a>>,
     /// How strongly the islands glow.
     pub halo: Option<f32>,
@@ -70,6 +72,7 @@ pub struct Show {
     picture: Option<(f32, CompositionVisualSurface)>,
     island: f32,
     strings: usize,
+    pulse: bool,
     /// They own the pictures.
     _layers: Vec<Layer>,
 }
@@ -114,8 +117,21 @@ impl Show {
                 Some((k, s))
             }
         };
-        let mut s =
-            Show { visual, inner, props, gfx: gfx.clone(), at: p.at, stops: p.stops.to_vec(), halo: None, reach: (REACH * p.scale).round(), picture, island: p.island, strings: 0, _layers: vec![] };
+        let mut s = Show {
+            visual,
+            inner,
+            props,
+            gfx: gfx.clone(),
+            at: p.at,
+            stops: p.stops.to_vec(),
+            halo: None,
+            reach: (REACH * p.scale).round(),
+            picture,
+            island: p.island,
+            strings: 0,
+            pulse: p.pulse,
+            _layers: vec![],
+        };
         if let Some(b) = &p.bars {
             s.bars(b, p.scale, p.hangs)?;
         }
@@ -207,8 +223,20 @@ impl Show {
         // Music is seldom quiet, so only the upper part of the level counts.
         let n = self.strings;
         self.strings += 1;
-        self.props.InsertScalar(&HSTRING::from(format!("s{n}")), if n % 2 == 0 { 1.0 } else { -1.0 })?;
-        let tall = format!("Clamp(p.s{n} * 0.96 * (0.25 + 0.75 * p.m) * (0.45 + 0.55 * Clamp((p.{} - 0.3) / 0.5, 0, 1)), -1.05, 1.05)", LEVEL[r.level]);
+        let first = if self.pulse {
+            0.0
+        } else if n % 2 == 0 {
+            1.0
+        } else {
+            -1.0
+        };
+        self.props.InsertScalar(&HSTRING::from(format!("s{n}")), first)?;
+        let loud = format!("Clamp((p.{} - 0.3) / 0.5, 0, 1)", LEVEL[r.level]);
+        let tall = if self.pulse {
+            format!("((0.25 + 0.75 * p.m) * (0.12 + 0.28 * {loud} + 0.6 * p.s{n}))")
+        } else {
+            format!("Clamp(p.s{n} * 0.96 * (0.25 + 0.75 * p.m) * (0.45 + 0.55 * {loud}), -1.05, 1.05)")
+        };
         b.StartAnimation(h!("Scale.Y"), &self.expr(&tall)?)?;
         let v = self.masked(&self.gradient(0.0, self.at.w)?, b)?;
         v.SetSize(v2(self.at.w, self.at.h))?;
@@ -324,17 +352,26 @@ impl Show {
         a.SetDuration(span(time.max(Duration::from_millis(1))))?;
         self.props.StartAnimation(&HSTRING::from(name), &a)
     }
-    /// Send a ribbon to the other side. It gets there on a spring, so it swings on for a moment.
-    pub fn pluck(&self, n: usize, up: bool) -> Result<()> {
-        if n >= self.strings {
+    /// A ribbon goes to the other side. It gets there on a spring, so it swings on for a moment. Or it swells at once and
+    /// sinks slowly, but only on a `beat`.
+    pub fn pluck(&self, n: usize, up: bool, beat: bool) -> Result<()> {
+        if n >= self.strings || self.pulse && !beat {
             return Ok(());
         }
-        let to = if up { 1.0 } else { -1.0 };
-        let a = self.gfx.compositor.CreateSpringScalarAnimation()?;
+        let name = HSTRING::from(format!("s{n}"));
+        let c = &self.gfx.compositor;
+        if self.pulse {
+            let a = c.CreateScalarKeyFrameAnimation()?;
+            a.InsertKeyFrame(0.08, 1.0)?;
+            a.InsertKeyFrameWithEasingFunction(1.0, 0.0, &c.CreateCubicBezierEasingFunction(v2(0.3, 0.3), v2(0.6, 1.0))?)?;
+            a.SetDuration(span(Duration::from_millis(620)))?;
+            return self.props.StartAnimation(&name, &a);
+        }
+        let a = c.CreateSpringScalarAnimation()?;
         a.SetDampingRatio(0.55)?;
         a.SetPeriod(span(Duration::from_millis(34)))?;
-        a.SetFinalValue(&single(to)?)?;
-        self.props.StartAnimation(&HSTRING::from(format!("s{n}")), &a)
+        a.SetFinalValue(&single(if up { 1.0 } else { -1.0 })?)?;
+        self.props.StartAnimation(&name, &a)
     }
     /// How far it moves, 0–1.
     pub fn swing(&self, v: f32, time: Duration) -> Result<()> {
