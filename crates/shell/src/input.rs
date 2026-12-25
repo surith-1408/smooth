@@ -52,6 +52,9 @@ const WINDOW_DRAG: f32 = 14.0;
 /// How far one notch of the wheel scrolls.
 const NOTCH: f32 = 92.0;
 
+/// How long the pointer rests on an island until its card comes, in milliseconds.
+const PEEK: u64 = 700;
+
 impl App {
     fn index(&self, win: isize) -> Option<usize> {
         self.screens.iter().position(|s| s.input == win)
@@ -247,13 +250,6 @@ impl App {
         }
         let spot = hit.and_then(|(_, s, p)| self.screens[n].spot(s, p?)).map(|(s, _)| s.clone());
         win::text_cursor(spot.as_ref().is_some_and(|s| s.role == Role::Field));
-        // Pointing chooses in the switcher.
-        if let (Some(What::Switcher), Some(Act::Window(w))) = (self.panel(), spot.as_ref().map(|s| &s.act)) {
-            if let Some(i) = self.st.switch.iter().position(|x| x == w).filter(|i| *i != self.st.selected) {
-                self.st.selected = i;
-                self.dirty |= topic::VIEW;
-            }
-        }
         self.previews(hit, spot.map(|s| (s.act, s.tip)));
     }
 
@@ -267,24 +263,41 @@ impl App {
             Some((Act::App(id), _)) if matches!(hit, Some((_, Slot::Bar(_), _))) => self.st.tasks.iter().find(|t| t.id == *id).filter(|t| !t.windows.is_empty()).map(|t| t.id.clone()),
             _ => None,
         };
+        let peek = match (&spot, hit) {
+            (Some((act, _)), Some((_, Slot::Bar(i), _))) if self.st.cfg.bar.peek => crate::views::peek::of(&self.st, act, i),
+            _ => None,
+        };
+        // The same thing on the bar of another screen is another place.
+        let there = self.shown.panel.as_ref().is_some_and(|p| hit.is_some_and(|h| self.screen(p.monitor).is_some_and(|s| s.input == h.0)));
         if self.soft {
             let over_it = matches!(hit, Some((_, s, _)) if s == Slot::Pop || matches!(s, Slot::Bar(i) if self.shown.panel.as_ref().is_some_and(|p| p.island() == Some(i))));
             match (&windows, self.panel()) {
-                (Some(a), Some(What::Windows(b))) if a == b => self.cancel(Tick::Unhover),
+                (Some(a), Some(What::Windows(b))) if a == b && there => self.cancel(Tick::Unhover),
                 // From one app to the next without waiting.
                 (Some(_), Some(What::Windows(_))) => {
                     self.cancel(Tick::Unhover);
                     self.after(Tick::Tip, 60);
                 }
                 _ if over_it => self.cancel(Tick::Unhover),
+                (_, Some(What::Peek(p))) if peek == Some(*p) && there => self.cancel(Tick::Unhover),
+                // One card is out already, so the next one need not wait long.
+                (_, Some(What::Peek(_) | What::Windows(_))) if peek.is_some() || windows.is_some() => {
+                    self.cancel(Tick::Unhover);
+                    self.after(Tick::Tip, 120);
+                }
                 _ => self.after(Tick::Unhover, 260),
             }
-            if windows.is_none() && spot.as_ref().is_some_and(|s| s.1.is_some()) {
+            if windows.is_none() && peek.is_none() && spot.as_ref().is_some_and(|s| s.1.is_some()) {
                 self.after(Tick::Tip, rest);
             }
         } else if self.shown.panel.is_none() && matches!(spot, Some((Act::Open(What::Shot), _))) {
             // Long enough for a pointer that only passes by.
             self.after(Tick::Tip, 140);
+        } else if peek.is_some() {
+            // Only for a pointer that rests there. Whoever goes past or clicks does not want it.
+            if self.shown.panel.is_none() {
+                self.after(Tick::Tip, rest.max(PEEK));
+            }
         } else if windows.is_some() && self.shown.panel.is_none() || windows.is_none() && spot.is_some_and(|s| s.1.is_some()) {
             self.after(Tick::Tip, rest);
         }
@@ -294,6 +307,10 @@ impl App {
         if self.shown.tip.take().is_some() {
             self.dirty |= topic::VIEW;
         }
+    }
+    /// Whether the pointer holds something of ours.
+    pub fn dragging(&self) -> bool {
+        !matches!(self.grab, Grab::None)
     }
     /// The pointer has rested on something long enough.
     pub fn show_tip(&mut self) {
@@ -314,6 +331,14 @@ impl App {
         }
         if matches!(s.act, Act::Open(What::Shot)) && self.shown.panel.is_none() {
             return self.open_soft(What::Shot, mon, r);
+        }
+        if let (Slot::Bar(i), true) = (slot, self.st.cfg.bar.peek) {
+            if let Some(p) = crate::views::peek::of(&self.st, &s.act, i) {
+                if self.soft || self.shown.panel.is_none() {
+                    self.open_soft(What::Peek(p), mon, r);
+                }
+                return;
+            }
         }
         if let Some(t) = s.tip.filter(|t| !t.is_empty()) {
             if self.soft {
@@ -1024,7 +1049,7 @@ impl App {
         keys::SWITCHING.store(false, Relaxed);
         self.forget_switch();
     }
-    fn go_there(&mut self) {
+    pub fn go_there(&mut self) {
         keys::SWITCHING.store(false, Relaxed);
         self.key(keys::Key::SwitchDone);
     }

@@ -9,10 +9,15 @@ those who use Smooth: what they will notice, in plain words.
 
 - Alt+Tab pressed twice in quick succession no longer ends up at the third window the next time.
 - Alt+Tab starts with the window used last, also when another one stays on top.
+- The pointer no longer chooses a window in the switcher just by being there. A click still does.
 
 ### Better
 
 - A panel opens where you click: the clock opens Home above itself, and Start opens above its button.
+- Rest on an island for a moment and a small card shows the most important: controls for the music, what is planned today, the next hours
+  of the weather, the programs that need the most. *Settings → Bar* switches it off.
+- The settings of Windows are one click away wherever those of Smooth are: in Home, in the quick settings and in the menu of the bar.
+- A click on the cover or the title of what is playing goes to the program that plays it.
 - The bar blends in with the wallpaper. If you would rather not have that, there is a switch under *Settings → Look*.
 
 ## 0.4.1

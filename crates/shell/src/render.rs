@@ -160,6 +160,13 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         _ => match name.split_once('-') {
             Some(("settings", p)) => What::Settings(page(p)?),
             Some(("widget", i)) => What::Widget(island(i)?),
+            Some(("peek", p)) => What::Peek(match p {
+                "media" => Peek::Media,
+                "today" => Peek::Today,
+                "weather" => Peek::Weather,
+                "system" => Peek::System,
+                i => Peek::Widget(island(i)?),
+            }),
             Some(("pill", mode)) => {
                 if mode != "music" {
                     st.track = None;

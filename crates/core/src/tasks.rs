@@ -118,6 +118,20 @@ pub fn own_shortcut<'a>(aumid: &str, shortcuts: &'a [Shortcut], apps: &[(&str, &
     (s.program.is_empty() && !s.file.is_empty() && !apps.iter().any(|a| a.0.eq_ignore_ascii_case(aumid))).then_some(&s.file)
 }
 
+/// Programs without an id of their own give the name of their file to say who plays, `Spotify.exe`.
+fn plays(app: &str, id: &str, exe: &str) -> bool {
+    let file = exe.rsplit('\\').next().unwrap_or(exe);
+    !app.is_empty() && (id.eq_ignore_ascii_case(app) || exe.eq_ignore_ascii_case(app) || file.eq_ignore_ascii_case(app))
+}
+/// The window of the program that plays. `windows`: window, id, program, from front to back.
+pub fn player_window(app: &str, windows: &[(isize, &str, &str)]) -> Option<isize> {
+    windows.iter().find(|w| plays(app, w.1, w.2)).map(|w| w.0)
+}
+/// The same among installed apps, which are `(id, program)`.
+pub fn player_app(app: &str, apps: &[(&str, &str)]) -> Option<usize> {
+    apps.iter().position(|a| plays(app, a.0, a.1))
+}
+
 /// The order for switching windows: the one used last comes first, whatever lies on top of what. Minimised ones
 /// follow after all others. `windows`: from front to back, and whether each is minimised.
 pub fn by_use(recent: &[isize], windows: &[(isize, bool)]) -> Vec<isize> {
@@ -134,6 +148,16 @@ mod tests {
     }
     fn ids(t: &[Task]) -> String {
         t.iter().map(|t| t.id.as_str()).collect()
+    }
+    #[test]
+    fn who_plays() {
+        let w = [(1, "", r"C:\B\browser.exe"), (2, "", r"C:\U\Spotify\Spotify.exe"), (3, "Store.Music_x!App", r"C:\W\music.exe")];
+        assert_eq!(player_window("Spotify.exe", &w), Some(2));
+        assert_eq!(player_window("store.music_x!app", &w), Some(3));
+        assert_eq!((player_window("", &w), player_window("Other.exe", &w)), (None, None));
+        let apps = [("Browser", r"C:\B\browser.exe"), ("Spotify.Desktop", r"C:\U\Spotify\Spotify.exe")];
+        assert_eq!(player_app("Spotify.exe", &apps), Some(1));
+        assert_eq!(player_app("Browser", &apps), Some(0));
     }
     #[test]
     fn the_window_before_comes_second() {

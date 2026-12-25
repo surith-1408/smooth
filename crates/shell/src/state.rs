@@ -37,6 +37,8 @@ pub enum What {
     Quick(Quick),
     Widget(Island),
     Weather,
+    /// A small card, while the pointer rests on an island.
+    Peek(Peek),
     /// The windows of one app.
     Windows(String),
     /// One of them, taken from there by the pointer.
@@ -45,6 +47,15 @@ pub enum What {
     Tip(String),
     Settings(Page),
     Welcome(u8),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Peek {
+    Media,
+    Today,
+    Weather,
+    System,
+    Widget(Island),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -161,6 +172,8 @@ pub enum Act {
     Window(isize),
     CloseWindow(isize),
     Media(os::media::Cmd),
+    /// Go to the program that plays.
+    Player,
     Timer(i64),
     Focus,
     TimerPause,
@@ -392,8 +405,6 @@ pub struct State {
     pub github: Vec<(Date, u8, u32)>,
     pub update: Update,
     pub wallpaper: Option<Rc<Bitmap>>,
-    /// The same, blurred until only its colours are left.
-    pub haze: Option<Rc<Bitmap>>,
     pub wallpapers: Vec<String>,
     pub recent: Vec<(String, String)>,
     pub timer: Option<Timer>,
@@ -475,7 +486,6 @@ impl State {
             github: vec![],
             update: Update::default(),
             wallpaper: None,
-            haze: None,
             wallpapers: vec![],
             recent: vec![],
             timer: None,

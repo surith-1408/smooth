@@ -131,6 +131,13 @@ impl App {
                     self.say(tr("Windows did not allow it"), "");
                 }
             }
+            // In the switcher a click is the choice; pointing alone is none.
+            Act::Window(h) if self.panel() == Some(&What::Switcher) => {
+                if let Some(i) = self.st.switch.iter().position(|x| *x == h) {
+                    self.st.selected = i;
+                    self.go_there();
+                }
+            }
             Act::Window(h) => {
                 self.close(false);
                 wins::activate(h);
@@ -140,6 +147,7 @@ impl App {
                 self.after(Tick::Windows, 200);
             }
 
+            Act::Player => self.player(),
             Act::Media(c) => {
                 if c == media::Cmd::Toggle {
                     // Do not wait for the player to answer.
@@ -441,6 +449,18 @@ impl App {
                 wins::activate(first);
             }
         }
+    }
+    /// Bring the program that plays to the front, or start it when it has no window.
+    fn player(&mut self) {
+        let Some(app) = self.st.track.as_ref().map(|t| t.app.clone()) else { return };
+        let wins: Vec<_> = self.st.wins.iter().map(|w| (w.hwnd, w.aumid.as_str(), w.exe.as_str())).collect();
+        if let Some(h) = smooth_core::tasks::player_window(&app, &wins) {
+            self.close(false);
+            return wins::activate(h);
+        }
+        let apps: Vec<(&str, &str)> = self.st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
+        let id = smooth_core::tasks::player_app(&app, &apps).map_or(app, |i| self.st.apps[i].id.clone());
+        self.launch(id, false)
     }
     fn launch(&mut self, id: String, admin: bool) {
         self.expect();

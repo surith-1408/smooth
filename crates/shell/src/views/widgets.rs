@@ -184,12 +184,18 @@ fn share(v: f32) -> String {
     }
 }
 fn top(ui: &mut Ui, mut a: Rect, memory: bool) {
-    let (st, c) = (ui.st, ui.c);
+    let c = ui.c;
     ui.text(if memory { tr("Takes the most memory") } else { tr("Works the hardest") }, a.cut_top(28.0), 12.5, 600, c.dim);
     a.cut_top(6.0);
-    for p in st.top.iter().take(TOP) {
-        let mut r = a.cut_top(38.0);
-        ui.picture(&IconRef::App(p.exe.clone()), r.cut_left(26.0).center(24.0, 24.0));
+    few(ui, a, memory, TOP, 38.0);
+}
+/// The first `n` programs, each `high`.
+pub fn few(ui: &mut Ui, mut a: Rect, memory: bool, n: usize, high: f32) {
+    let (st, c) = (ui.st, ui.c);
+    for p in st.top.iter().take(n) {
+        let mut r = a.cut_top(high);
+        let icon = (high - 8.0).min(24.0);
+        ui.picture(&IconRef::App(p.exe.clone()), r.cut_left(26.0).center(icon, icon));
         r.cut_left(10.0);
         ui.right(&if memory { bytes(p.memory) } else { share(p.cpu) }, r.cut_right(74.0), 12.5, 600, c.text);
         ui.text(&st.app_name(&p.exe), r, 13.0, 400, c.text);
@@ -237,7 +243,7 @@ fn weather(ui: &mut Ui, mut a: Rect) {
         ui.p.fill_gradient(rect(b.x + b.w * (l - lo) / k, b.y, (b.w * (h - l) / k).max(5.0), 5.0), 2.5, &[(0.0, c.accent), (1.0, c.warn)], true);
     }
 }
-fn sky_name(s: smooth_core::feeds::Sky) -> &'static str {
+pub fn sky_name(s: smooth_core::feeds::Sky) -> &'static str {
     use smooth_core::feeds::Sky::*;
     match s {
         Clear => tr("Clear"),
@@ -262,7 +268,7 @@ pub fn window_name(w: &Window) -> String {
     .to_string()
 }
 /// The accounts of the panel.
-fn plans(st: &State) -> impl Iterator<Item = &Plan> {
+pub fn plans(st: &State) -> impl Iterator<Item = &Plan> {
     st.accounts.iter().zip(seats(&st.cfg.ai, &st.accounts)).filter(|x| x.1 != Seat::Hidden).map(|x| x.0)
 }
 const HEAD: f32 = 30.0;

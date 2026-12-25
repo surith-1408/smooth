@@ -62,7 +62,8 @@ pub enum Msg {
     /// The threads of T3 Code, if they could be read.
     Agents(Option<Vec<Agent>>),
     /// A small picture of the desktop, its colour, and blurred ones for glass, by screen.
-    Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
+    /// The main screen's in small, its colour, what the glass of each screen shows, and the mere colours of each.
+    Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>, Vec<(isize, Pixels)>),
     Wallpapers(Vec<String>),
     ChosenIcon(String, String),
     /// Colour under the pointer while picking; `true` when it was clicked.
@@ -443,21 +444,31 @@ fn codex() -> Option<Plan> {
     })
 }
 
-/// `screens`: the ones that need a blurred picture, as id, x, y, width, height.
-pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32)>) {
+/// `screens`: id, x, y, width, height. `glass`: whether they need a blurred picture too.
+pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32)>, glass: bool) {
     let link = link.clone();
     thread("wallpaper", move || {
         let small = os::wallpaper::pixels(&os::wallpaper::current(main.0, main.1), 320, 180);
         let accent = smooth_core::color::accent(&small.rgba());
+        // Each screen may have a picture of its own.
+        let soft = screens
+            .iter()
+            .map(|&(id, x, y, w, h)| {
+                let mut p = os::wallpaper::pixels(&os::wallpaper::current(x + w / 2, y + h / 2), 160, 90);
+                p.blur(12);
+                (id, p)
+            })
+            .collect();
         let blurred = screens
             .into_iter()
+            .filter(|_| glass)
             .map(|(id, x, y, w, h)| {
                 let mut p = os::wallpaper::pixels(&os::wallpaper::current(x + w / 2, y + h / 2), (w / 8).max(1) as u32, (h / 8).max(1) as u32);
                 p.blur(9);
                 (id, p)
             })
             .collect();
-        link.send(Msg::Wallpaper(small, accent, blurred));
+        link.send(Msg::Wallpaper(small, accent, blurred, soft));
     });
 }
 

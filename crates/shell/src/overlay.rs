@@ -283,11 +283,11 @@ impl Overlay {
     }
 
     /// Let the edge of the screen take on the colours of the wallpaper, or leave it alone.
-    pub fn blend(&mut self, st: &State, on: bool) -> Result<()> {
+    pub fn blend(&mut self, st: &State, colours: Option<&Rc<Bitmap>>) -> Result<()> {
         if let Some(h) = self.haze.take() {
             self.root.Children()?.Remove(&h.visual)?;
         }
-        let Some(b) = st.haze.as_ref().filter(|_| on) else { return Ok(()) };
+        let Some(b) = colours else { return Ok(()) };
         let (w, high) = (self.m.w as f32, ((layout::STRIP + HAZE) * self.scale).round());
         let bottom = st.cfg.bar.edge == Edge::Bottom;
         let h = Haze::new(&self.gfx, b, [st.pal.solid.alpha(0.3), st.pal.accent.alpha(0.12)], (w, high), bottom)?;

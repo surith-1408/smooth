@@ -150,6 +150,8 @@ pub struct App {
     /// Windows in the order they were used, the last one first.
     pub recent: Vec<isize>,
     walls: HashMap<isize, Rc<Bitmap>>,
+    /// The colours of the wallpaper of each screen.
+    hazes: HashMap<isize, Rc<Bitmap>>,
     /// How full each limit was at the last look: account, limit, length.
     used_up: HashMap<(String, String, i64), f32>,
     /// When T3 Code last wrote something.
@@ -260,6 +262,7 @@ impl App {
             unsaved: Unsaved::default(),
             lister: wins::Lister::default(),
             walls: HashMap::new(),
+            hazes: HashMap::new(),
             used_up: HashMap::new(),
             agents_at: None,
             hover: None,
@@ -446,7 +449,7 @@ impl App {
     fn demand(&mut self) {
         let bar = self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here);
         let widget = match self.shown.panel.as_ref().map(|p| &p.what) {
-            Some(What::Widget(i)) => Some(*i),
+            Some(What::Widget(i) | What::Peek(Peek::Widget(i))) => Some(*i),
             _ => None,
         };
         let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network);
@@ -467,7 +470,7 @@ impl App {
             self.cancel(Tick::Stats);
         }
         // The second hand: a running timer, or a song that is being looked at.
-        let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
+        let home = self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Home | What::Peek(Peek::Media)));
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
         let running = self.st.timer.as_ref().filter(|t| t.paused.is_none()).map(|t| t.left());
         if let Some(left) = running {
@@ -510,12 +513,12 @@ impl App {
                 if self.st.timer.as_ref().is_some_and(|t| t.paused.is_none() && t.left().is_zero()) {
                     self.timer_done();
                 }
-                self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home) { topic::MEDIA } else { 0 };
+                self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Home | What::Peek(Peek::Media))) { topic::MEDIA } else { 0 };
             }
             Tick::Stats => {
                 let top = match self.shown.panel.as_ref().map(|p| &p.what) {
-                    Some(What::Widget(Island::Memory)) => Some(true),
-                    Some(What::Widget(Island::Cpu)) => Some(false),
+                    Some(What::Widget(Island::Memory) | What::Peek(Peek::Widget(Island::Memory))) => Some(true),
+                    Some(What::Widget(Island::Cpu) | What::Peek(Peek::Widget(Island::Cpu))) => Some(false),
                     _ => None,
                 };
                 let _ = self.to.stats.send(top);
@@ -557,7 +560,10 @@ impl App {
             Tick::Cover => taskbar::cover(),
             Tick::Tip => self.show_tip(),
             Tick::Unhover => {
-                if self.soft {
+                // Not while something on it is being dragged, the volume for example.
+                if self.soft && self.dragging() {
+                    self.after(Tick::Unhover, 260);
+                } else if self.soft {
                     self.close(false);
                 }
             }
@@ -1021,10 +1027,8 @@ impl App {
                     self.agents(now);
                 }
             }
-            Msg::Wallpaper(small, accent, blurred) => {
-                let mut soft = small.clone();
-                soft.blur(24);
-                st.haze = Some(Bitmap::new(soft.w, soft.h, soft.bgra));
+            Msg::Wallpaper(small, accent, blurred, soft) => {
+                self.hazes = soft.into_iter().map(|(id, p)| (id, Bitmap::new(p.w, p.h, p.bgra))).collect();
                 st.wallpaper = Some(Bitmap::new(small.w, small.h, small.bgra));
                 self.walls = blurred.into_iter().map(|(id, p)| (id, Bitmap::new(p.w, p.h, p.bgra))).collect();
                 let accent = accent.unwrap_or(smooth_core::color::rgb(0x7aa2f7));
@@ -1093,13 +1097,13 @@ impl App {
     fn blend(&mut self) {
         let on = self.st.cfg.look.blend && !self.solid();
         for s in &mut self.screens {
-            let _ = s.blend(&self.st, on);
+            let _ = s.blend(&self.st, self.hazes.get(&s.m.id).filter(|_| on));
         }
     }
     pub fn wallpaper(&self) {
-        let v = if self.st.cfg.look.glass == Glass::Wallpaper { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
+        let v = self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect();
         let main = self.screens.first().map_or((0, 0), |s| (s.m.x + s.m.w / 2, s.m.y + s.m.h / 2));
-        jobs::wallpaper(&self.link, main, v);
+        jobs::wallpaper(&self.link, main, v, self.st.cfg.look.glass == Glass::Wallpaper);
     }
 
     fn monitors(&self) -> Vec<util::Monitor> {
@@ -1499,6 +1503,11 @@ impl App {
         self.shown.tip = None;
         self.soft = true;
         self.dirty |= topic::VIEW;
+        if matches!(self.panel(), Some(What::Peek(Peek::Widget(_)))) {
+            // Of the programs only what is true now.
+            self.st.top.clear();
+            self.later(Tick::Stats, 0);
+        }
     }
     /// Have ready what a panel is going to show.
     fn prepare(&mut self, w: &What) {

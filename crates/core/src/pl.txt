@@ -484,3 +484,7 @@ Screenshots = Zrzuty ekranu
 They wait in the pill for a moment, to be dragged where you need them = Czekają chwilę w pigułce, by przeciągnąć je, gdzie trzeba
 Blend in with the wallpaper = Dopasuj do tapety
 Its colours fade in behind the bar = Jej kolory przenikają za paskiem
+Open the player = Otwórz odtwarzacz
+Smooth settings = Ustawienia Smooth
+Show a card while pointing = Pokazuj kartę po najechaniu
+Rest on an island for a moment to see the most important = Zatrzymaj wskaźnik na wyspie, by zobaczyć to, co najważniejsze
