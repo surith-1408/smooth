@@ -101,10 +101,10 @@ pub struct Ribbon {
     pub level: usize,
 }
 pub const RIBBONS: [Ribbon; 4] = [
-    Ribbon { length: 1933.0, speed: 30.0, high: 17.0, phase: 0.4, level: 0 },
-    Ribbon { length: 2452.0, speed: -24.0, high: 18.5, phase: 1.9, level: 1 },
-    Ribbon { length: 1500.0, speed: 44.0, high: 14.5, phase: 3.1, level: 2 },
-    Ribbon { length: 1733.0, speed: -37.0, high: 16.0, phase: 4.4, level: 3 },
+    Ribbon { length: 1360.0, speed: 30.0, high: 17.0, phase: 0.4, level: 0 },
+    Ribbon { length: 1720.0, speed: -24.0, high: 18.5, phase: 1.9, level: 1 },
+    Ribbon { length: 1050.0, speed: 44.0, high: 14.5, phase: 3.1, level: 2 },
+    Ribbon { length: 1210.0, speed: -37.0, high: 16.0, phase: 4.4, level: 3 },
 ];
 impl Ribbon {
     /// How far from the middle its two edges are at `x`. They cross now and then, as if it turned.

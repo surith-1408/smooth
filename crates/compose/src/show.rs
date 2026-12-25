@@ -208,7 +208,7 @@ impl Show {
         let n = self.strings;
         self.strings += 1;
         self.props.InsertScalar(&HSTRING::from(format!("s{n}")), if n % 2 == 0 { 1.0 } else { -1.0 })?;
-        let tall = format!("(p.s{n} * 0.74 * (0.2 + 0.8 * p.m) * (0.25 + 0.75 * Clamp((p.{} - 0.3) / 0.6, 0, 1)))", LEVEL[r.level]);
+        let tall = format!("Clamp(p.s{n} * 0.96 * (0.25 + 0.75 * p.m) * (0.45 + 0.55 * Clamp((p.{} - 0.3) / 0.5, 0, 1)), -1.05, 1.05)", LEVEL[r.level]);
         b.StartAnimation(h!("Scale.Y"), &self.expr(&tall)?)?;
         let v = self.masked(&self.gradient(0.0, self.at.w)?, b)?;
         v.SetSize(v2(self.at.w, self.at.h))?;
@@ -331,7 +331,7 @@ impl Show {
         }
         let to = if up { 1.0 } else { -1.0 };
         let a = self.gfx.compositor.CreateSpringScalarAnimation()?;
-        a.SetDampingRatio(0.5)?;
+        a.SetDampingRatio(0.55)?;
         a.SetPeriod(span(Duration::from_millis(70)))?;
         a.SetFinalValue(&single(to)?)?;
         self.props.StartAnimation(&HSTRING::from(format!("s{n}")), &a)
