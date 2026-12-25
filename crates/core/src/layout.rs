@@ -27,6 +27,41 @@ pub fn row<K: Copy>(items: &[Item<K>], width: f32, gap: f32) -> Vec<Placed<K>> {
     out
 }
 
+/// Pictures of the given shapes (width over height) side by side in rows, as wide as there is room before another row
+/// begins, every row in the middle. All are equally high: `high`, or as much less as it takes to stay within `room`.
+/// `more`: what a tile needs around its picture. Returns the size of it all and the tiles in it.
+pub fn flow(shapes: &[f32], room: (f32, f32), high: f32, more: (f32, f32)) -> ((f32, f32), Vec<Rect>) {
+    let mut h = high;
+    loop {
+        let mut rows: Vec<(f32, Vec<f32>)> = vec![];
+        for s in shapes {
+            let w = (h * s.clamp(0.6, 2.4) + more.0).min(room.0);
+            match rows.last_mut().filter(|r| r.0 + w <= room.0 + 0.01) {
+                Some(r) => {
+                    r.0 += w;
+                    r.1.push(w);
+                }
+                None => rows.push((w, vec![w])),
+            }
+        }
+        let tall = h + more.1;
+        if rows.len() as f32 * tall > room.1 && h > 24.0 {
+            h *= 0.97;
+            continue;
+        }
+        let wide = rows.iter().map(|r| r.0).fold(0.0, f32::max);
+        let mut out = Vec::with_capacity(shapes.len());
+        for (n, (w, row)) in rows.iter().enumerate() {
+            let mut x = (wide - w) / 2.0;
+            for w in row {
+                out.push(rect(x, n as f32 * tall, *w, tall));
+                x += w;
+            }
+        }
+        return ((wide, rows.len() as f32 * tall), out);
+    }
+}
+
 /// One island of a row takes a different width and the others make room for it. `hold` says which
 /// point of it stays where it was: 0 is the left edge, 1 the right one. Who no longer fits is left out.
 pub fn grow<K: Copy + PartialEq>(row: &[Placed<K>], who: K, w: f32, hold: f32, width: f32, gap: f32, margin: f32) -> Vec<Placed<K>> {
@@ -94,6 +129,22 @@ pub fn land(size: (f32, f32), at: (f32, f32), work: Rect) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pictures_fill_the_width_first() {
+        let more = (22.0, 45.0);
+        for (w, h) in [(1766.0, 799.0), (1256.0, 568.0), (993.0, 1420.0)] {
+            for n in 1..60usize {
+                // Wide, tall and ordinary ones, and some that are out of all proportion.
+                let shapes: Vec<f32> = (0..n).map(|i| [1.78, 0.7, 1.4, 9.0, 0.1][i % 5]).collect();
+                let ((tw, th), v) = flow(&shapes, (w, h), 190.0, more);
+                assert!(v.len() == n && tw <= w + 0.1 && th <= h + 0.1, "{n} on {w}x{h}: {tw}x{th}");
+                assert!(v.iter().all(|r| r.x >= -0.1 && r.right() <= tw + 0.1 && r.w > 30.0));
+                assert!(v.windows(2).all(|p| p[1].y > p[0].y || (p[1].x - p[0].right()).abs() < 0.1), "no gaps, no overlaps");
+            }
+        }
+        let rows = |n: usize| flow(&vec![1.78; n], (1766.0, 799.0), 190.0, more).0 .1 / 235.0;
+        assert_eq!((rows(1), rows(4), rows(5), rows(9)), (1.0, 1.0, 2.0, 3.0));
+    }
     #[test]
     fn a_dropped_window_stays_on_its_screen() {
         let work = rect(-1920.0, 360.0, 1920.0, 1040.0);

@@ -156,6 +156,22 @@ impl Lister {
     }
 }
 
+/// How wide a window is for its height; a minimised one as it will be when it comes back.
+pub fn shape(h: isize) -> Option<f32> {
+    unsafe {
+        let w = hwnd(h);
+        let mut r = RECT::default();
+        if IsIconic(w).as_bool() {
+            let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+            GetWindowPlacement(w, &mut p).ok()?;
+            r = p.rcNormalPosition;
+        } else {
+            GetWindowRect(w, &mut r).ok()?;
+        }
+        (r.right > r.left && r.bottom > r.top).then(|| (r.right - r.left) as f32 / (r.bottom - r.top) as f32)
+    }
+}
+
 pub fn foreground() -> isize {
     unsafe { id(GetForegroundWindow()) }
 }

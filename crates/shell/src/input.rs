@@ -1012,6 +1012,7 @@ impl App {
                     let list: Vec<_> = self.st.wins.iter().map(|w| (w.hwnd, w.minimized)).collect();
                     self.switch_all = smooth_core::tasks::by_use(&self.recent, &list);
                     self.st.switch = self.switch_all.clone();
+                    self.st.shapes = self.switch_all.iter().filter_map(|h| Some((*h, wins::shape(*h)?))).collect();
                     // From the desktop the first step leads to the first window, not to the one after it.
                     let front = wins::root_owner(wins::foreground());
                     let from_one = self.switch_all.first() == Some(&front) || self.screens.iter().any(|s| s.input == front);

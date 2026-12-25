@@ -424,6 +424,8 @@ pub struct State {
     pub screen_day: i64,
     pub wifi_ask: Option<String>,
     pub switch: Vec<isize>,
+    /// The width of each of them over its height.
+    pub shapes: BTreeMap<isize, f32>,
     pub monitor: isize,
     pub claude_ready: bool,
     pub autostart: bool,
@@ -501,6 +503,7 @@ impl State {
             screen_day: 0,
             wifi_ask: None,
             switch: vec![],
+            shapes: BTreeMap::new(),
             monitor: 0,
             claude_ready: false,
             autostart: false,
