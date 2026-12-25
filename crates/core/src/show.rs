@@ -99,16 +99,12 @@ pub struct Ribbon {
     high: f32,
     phase: f32,
     pub level: usize,
-    /// Seconds for once up and down. No two are alike, so they meet and part.
-    pub beat: f32,
 }
-/// No edge of a ribbon gets further from the middle than this.
-pub const HIGH: f32 = 26.5;
 pub const RIBBONS: [Ribbon; 4] = [
-    Ribbon { length: 1933.0, speed: 75.0, high: 17.0, phase: 0.4, level: 0, beat: 1.9 },
-    Ribbon { length: 2452.0, speed: -60.0, high: 18.5, phase: 1.9, level: 1, beat: 2.6 },
-    Ribbon { length: 1500.0, speed: 110.0, high: 14.5, phase: 3.1, level: 2, beat: 3.3 },
-    Ribbon { length: 1733.0, speed: -92.0, high: 16.0, phase: 4.4, level: 3, beat: 2.2 },
+    Ribbon { length: 1933.0, speed: 30.0, high: 17.0, phase: 0.4, level: 0 },
+    Ribbon { length: 2452.0, speed: -24.0, high: 18.5, phase: 1.9, level: 1 },
+    Ribbon { length: 1500.0, speed: 44.0, high: 14.5, phase: 3.1, level: 2 },
+    Ribbon { length: 1733.0, speed: -37.0, high: 16.0, phase: 4.4, level: 3 },
 ];
 impl Ribbon {
     /// How far from the middle its two edges are at `x`. They cross now and then, as if it turned.
@@ -117,6 +113,39 @@ impl Ribbon {
         let y = self.high * (0.66 * (2.0 * a + p).sin() + 0.34 * (4.0 * a + p * 2.3).sin());
         let w = 8.5 * (a + p * 1.7).sin();
         (y + w, y - w)
+    }
+}
+
+/// Listens for beats. Each ribbon belongs to a part of the music and changes sides when something new sounds there.
+#[derive(Clone, Debug, Default)]
+pub struct Strings([Listener; RIBBONS.len()]);
+#[derive(Clone, Copy, Debug, Default)]
+struct Listener {
+    usual: f32,
+    before: f32,
+    since: f32,
+    up: bool,
+}
+impl Strings {
+    /// `seconds` since the last time. Which side each ribbon goes to, if it goes.
+    pub fn hear(&mut self, levels: &[f32; 5], seconds: f32) -> [Option<bool>; RIBBONS.len()] {
+        // Faster than this looks nervous. And a long note should not freeze the picture.
+        const SOON: f32 = 0.24;
+        const LATE: f32 = 1.3;
+        let dt = seconds.clamp(0.0, 0.5);
+        std::array::from_fn(|i| {
+            let (l, v) = (&mut self.0[i], levels[RIBBONS[i].level]);
+            l.since += dt;
+            // Above what it has been like lately, and still on its way up.
+            let beat = v - l.usual > 0.07 && v - l.before > 0.03 && l.since >= SOON;
+            let go = v > 0.2 && (beat || l.since >= LATE);
+            l.usual += (v - l.usual) * (1.0 - (-dt / 0.25).exp());
+            l.before = v;
+            go.then(|| {
+                (l.since, l.up) = (0.0, !l.up);
+                l.up
+            })
+        })
     }
 }
 
@@ -186,9 +215,26 @@ mod tests {
             let ((a, b), (c, d)) = (r.at(0.0), r.at(r.length));
             assert!((a - c).abs() < 0.01 && (b - d).abs() < 0.01, "no jump where it repeats");
             // The strip is 58 high, and a line has some width and a glow.
-            assert!((0..2500).all(|x| r.at(x as f32).0.abs().max(r.at(x as f32).1.abs()) < HIGH));
+            assert!((0..2500).all(|x| r.at(x as f32).0.abs().max(r.at(x as f32).1.abs()) < 26.5));
             assert!(r.level < 5);
         }
+    }
+    #[test]
+    fn beats_pluck_in_time() {
+        // Two beats a second in the bass, over a steady tone further up.
+        let mut s = Strings::default();
+        let mut at = [vec![], vec![]];
+        for n in 0..300 {
+            let t = n as f32 / 30.0;
+            let kick = (-(t * 2.0).fract() * 4.0).exp();
+            let go = s.hear(&[0.5 + 0.45 * kick, 0.8, 0.0, 0.0, 0.0], 1.0 / 30.0);
+            (0..2).for_each(|i| at[i].extend(go[i].map(|up| (t, up))));
+            assert_eq!(go[2..], [None, None], "nothing moves to silence");
+        }
+        let bass = &at[0][1..];
+        assert!((17..=20).contains(&bass.len()) && bass.iter().all(|b| (b.0 * 2.0 + 0.01).fract() < 0.2), "{bass:?}");
+        assert!(bass.windows(2).all(|w| w[0].1 != w[1].1), "from side to side");
+        assert!((6..=9).contains(&at[1].len()), "slowly, without beats");
     }
     #[test]
     fn bars_mirror_and_differ() {

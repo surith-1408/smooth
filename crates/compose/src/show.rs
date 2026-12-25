@@ -1,7 +1,7 @@
 //! What moves along the bar to music. Everything is painted once and white; the compositor slides and stretches it and
 //! puts the colours in, so it costs the program no more than telling five numbers now and then.
 use crate::gfx::{Gfx, Layer};
-use crate::glass::{fade, span, ui_color, Glass};
+use crate::glass::{fade, single, span, ui_color, Glass};
 use smooth_shapes::color::Color;
 use smooth_shapes::rect;
 use std::rc::Rc;
@@ -23,10 +23,6 @@ pub struct Ribbon<'a> {
     pub length: f32,
     pub speed: f32,
     pub level: usize,
-    /// Seconds for once up and down.
-    pub beat: f32,
-    /// No edge gets further from the middle than this.
-    pub high: f32,
     pub at: &'a dyn Fn(f32) -> (f32, f32),
 }
 /// `high`: how high the bar of that number gets, 0–1. `by`: which two levels move the bars of a part, and how much of the
@@ -73,6 +69,7 @@ pub struct Show {
     /// How much of it shows through the islands, and the picture of it.
     picture: Option<(f32, CompositionVisualSurface)>,
     island: f32,
+    strings: usize,
     /// They own the pictures.
     _layers: Vec<Layer>,
 }
@@ -117,7 +114,8 @@ impl Show {
                 Some((k, s))
             }
         };
-        let mut s = Show { visual, inner, props, gfx: gfx.clone(), at: p.at, stops: p.stops.to_vec(), halo: None, reach: (REACH * p.scale).round(), picture, island: p.island, _layers: vec![] };
+        let mut s =
+            Show { visual, inner, props, gfx: gfx.clone(), at: p.at, stops: p.stops.to_vec(), halo: None, reach: (REACH * p.scale).round(), picture, island: p.island, strings: 0, _layers: vec![] };
         if let Some(b) = &p.bars {
             s.bars(b, p.scale, p.hangs)?;
         }
@@ -189,7 +187,7 @@ impl Show {
             let inside: Vec<_> = up.iter().chain(down.iter().rev()).copied().collect();
             p.line(&inside, 0.0, Color::WHITE.alpha(0.2));
             for side in [&up, &down] {
-                for (width, a) in [(5.6, 0.16), (2.9, 0.3), (1.6, 0.95)] {
+                for (width, a) in [(7.0, 0.16), (4.0, 0.3), (2.2, 0.95)] {
                     p.line(side, width, Color::WHITE.alpha(a));
                 }
             }
@@ -205,23 +203,31 @@ impl Show {
         let b = l.brush();
         b.StartAnimation(h!("Offset.X"), &a)?;
         b.SetCenterPoint(v2(0.0, self.at.h / 2.0))?;
-        // Music is seldom quiet, so only the upper part of the level counts, or it would hardly move. What a ribbon does
-        // not fill of the strip is the room it has to go up and down in.
-        let n = HSTRING::from(format!("s{}", self._layers.len()));
-        self.props.InsertScalar(&n, 0.0)?;
-        let turn = c.CreateScalarKeyFrameAnimation()?;
-        turn.InsertKeyFrame(0.0, 0.0)?;
-        turn.InsertKeyFrameWithEasingFunction(1.0, std::f32::consts::TAU, &c.CreateLinearEasingFunction()?)?;
-        turn.SetDuration(span(Duration::from_secs_f32(r.beat)))?;
-        turn.SetIterationBehavior(AnimationIterationBehavior::Forever)?;
-        self.props.StartAnimation(&n, &turn)?;
-        let loud = format!("Clamp((p.{} - 0.3) / 0.6, 0, 1)", LEVEL[r.level]);
-        let tall = format!("(0.5 - 0.1 * p.m + (0.1 + 0.35 * p.m) * {loud})");
+        // A string: it swings through the middle from one side to the other whenever it is plucked, further when it is loud.
+        // Music is seldom quiet, so only the upper part of the level counts.
+        let n = self.strings;
+        self.strings += 1;
+        self.props.InsertScalar(&HSTRING::from(format!("s{n}")), if n % 2 == 0 { 1.0 } else { -1.0 })?;
+        let tall = format!("(p.s{n} * 0.74 * (0.2 + 0.8 * p.m) * (0.25 + 0.75 * Clamp((p.{} - 0.3) / 0.6, 0, 1)))", LEVEL[r.level]);
         b.StartAnimation(h!("Scale.Y"), &self.expr(&tall)?)?;
-        let (room, high) = (self.at.h / 2.0 - 1.5 * scale, r.high * scale);
-        b.StartAnimation(h!("Offset.Y"), &self.expr(&format!("p.m * ({room} - {high} * {tall}) * (0.5 + 0.5 * {loud}) * Sin(p.{n})"))?)?;
         let v = self.masked(&self.gradient(0.0, self.at.w)?, b)?;
         v.SetSize(v2(self.at.w, self.at.h))?;
+        self.inner.Children()?.InsertAtTop(&v)?;
+        self._layers.push(l);
+        // Squeezed flat the picture has no lines left, so a straight one takes their place on the way through.
+        let l = self.gfx.layer()?;
+        let high = 10.0;
+        l.paint(4.0, high, scale, |p| {
+            for (width, a) in [(7.0, 0.16), (4.0, 0.3), (1.7, 0.95)] {
+                p.fill(rect(-4.0, (high - width) / 2.0, 12.0, width), 0.0, Color::WHITE.alpha(a));
+            }
+        })?;
+        l.stretch()?;
+        let v = self.masked(&self.gradient(0.0, self.at.w)?, l.brush())?;
+        let high = (high * scale).ceil();
+        v.SetSize(v2(self.at.w, high))?;
+        v.SetOffset(v3(0.0, (self.at.h - high) / 2.0))?;
+        v.StartAnimation(h!("Opacity"), &self.expr(&format!("Clamp(1 - Abs({tall}) / 0.3, 0, 1)"))?)?;
         self.inner.Children()?.InsertAtTop(&v)?;
         self._layers.push(l);
         Ok(())
@@ -317,6 +323,18 @@ impl Show {
         a.InsertKeyFrameWithEasingFunction(1.0, v, &c.CreateLinearEasingFunction()?)?;
         a.SetDuration(span(time.max(Duration::from_millis(1))))?;
         self.props.StartAnimation(&HSTRING::from(name), &a)
+    }
+    /// Send a ribbon to the other side. It gets there on a spring, so it swings on for a moment.
+    pub fn pluck(&self, n: usize, up: bool) -> Result<()> {
+        if n >= self.strings {
+            return Ok(());
+        }
+        let to = if up { 1.0 } else { -1.0 };
+        let a = self.gfx.compositor.CreateSpringScalarAnimation()?;
+        a.SetDampingRatio(0.5)?;
+        a.SetPeriod(span(Duration::from_millis(70)))?;
+        a.SetFinalValue(&single(to)?)?;
+        self.props.StartAnimation(&HSTRING::from(format!("s{n}")), &a)
     }
     /// How far it moves, 0–1.
     pub fn swing(&self, v: f32, time: Duration) -> Result<()> {

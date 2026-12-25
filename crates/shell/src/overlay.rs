@@ -376,7 +376,7 @@ impl Overlay {
         use smooth_core::show;
         let (_, top, _, bottom) = self.strip_at(st);
         let stops: Vec<f32> = (0..show::STOPS).map(show::stop).collect();
-        let shapes = show::RIBBONS.map(|r| (r.length, r.speed, r.level, r.beat, move |x: f32| r.at(x)));
+        let shapes = show::RIBBONS.map(|r| (r.length, r.speed, r.level, move |x: f32| r.at(x)));
         let kind = want.kind;
         let waves = matches!(kind, Kind::Waves | Kind::Both);
         let plan = Plan {
@@ -384,7 +384,7 @@ impl Overlay {
             scale: self.scale,
             hangs: want.top,
             stops: &stops,
-            ribbons: shapes.iter().filter(|_| waves).map(|(length, speed, level, beat, at)| Ribbon { length: *length, speed: *speed, level: *level, beat: *beat, high: show::HIGH, at }).collect(),
+            ribbons: shapes.iter().filter(|_| waves).map(|(length, speed, level, at)| Ribbon { length: *length, speed: *speed, level: *level, at }).collect(),
             bars: matches!(kind, Kind::Bars | Kind::Both).then_some(Bars { parts: 12, strength: if waves { 0.5 } else { 0.9 }, high: &show::bar, by: &|part, k| show::moved_by(part, 12, k) }),
             halo: want.halo.then_some(if waves { 0.75 } else { 0.9 }),
             through: want.through.then_some(0.42),
@@ -402,6 +402,14 @@ impl Overlay {
             }
         }
         self.dress(true)
+    }
+    /// Ribbons that change sides.
+    pub fn pluck(&self, which: &[Option<bool>]) {
+        if let Some(s) = self.stage.as_ref().filter(|s| s.2) {
+            for (n, up) in which.iter().enumerate().filter_map(|(n, up)| Some((n, (*up)?))) {
+                let _ = s.1.pluck(n, up);
+            }
+        }
     }
     pub fn swing(&self, st: &State) {
         if let Some(s) = &self.stage {

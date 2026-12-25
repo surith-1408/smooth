@@ -182,6 +182,8 @@ pub struct App {
     /// The colour of an app's icon, and those of the wallpaper from left to right.
     hues: HashMap<String, Option<Color>>,
     wall_hues: Vec<Color>,
+    /// What the ribbons hear, and when they last did.
+    strings: (smooth_core::show::Strings, Instant),
     /// How full each limit was at the last look: account, limit, length.
     used_up: HashMap<(String, String, i64), f32>,
     /// When T3 Code last wrote something.
@@ -302,6 +304,7 @@ impl App {
             sources: HashMap::new(),
             hues: HashMap::new(),
             wall_hues: vec![],
+            strings: (Default::default(), Instant::now()),
             used_up: HashMap::new(),
             agents_at: None,
             hover: None,
@@ -990,6 +993,10 @@ impl App {
             }
             Msg::Levels(v) => {
                 st.levels = v;
+                let now = Instant::now();
+                let plucked = self.strings.0.hear(&v, now.duration_since(self.strings.1).as_secs_f32());
+                self.strings.1 = now;
+                self.screens.iter().for_each(|s| s.pluck(&plucked));
                 for s in self.screens.iter().filter(|s| s.has_wave() || s.performing()) {
                     s.levels(&v, Duration::from_millis(60));
                 }
