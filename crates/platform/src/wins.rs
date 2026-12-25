@@ -228,6 +228,8 @@ pub struct Landing {
     maximized: bool,
     /// The part of the screen it takes, if it is to take one.
     pub zone: Option<Zone>,
+    /// It was chosen by its size. At an edge Windows may give it the room another one leaves.
+    pub exact: bool,
     /// The screen without the bar.
     work: Rect,
 }
@@ -272,7 +274,7 @@ pub fn landing(h: isize, x: i32, y: i32, chosen: Option<Zone>) -> Option<Landing
             place = from(r);
             if r == old.rcMonitor {
                 let all = from(new.rcMonitor);
-                return (was != to).then_some(Landing { monitor: id_of(to), seen: all, place: all, maximized, zone: None, work });
+                return (was != to).then_some(Landing { monitor: id_of(to), seen: all, place: all, maximized, zone: None, exact: false, work });
             }
             let mut q = RECT::default();
             if DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32).is_ok() {
@@ -284,7 +286,7 @@ pub fn landing(h: isize, x: i32, y: i32, chosen: Option<Zone>) -> Option<Landing
         let seen = zone.map(|z| z.rect(work)).unwrap_or_else(|| land(((place.w - l - r) * k, (place.h - t - b) * k), (x as f32, y as f32), work));
         let place = rect(seen.x - l * k, seen.y - t * k, seen.w + (l + r) * k, seen.h + (t + b) * k);
         let maximized = zone.is_none() && (maximized || snap == Some(Snap::Whole));
-        Some(Landing { monitor: id_of(to), seen: if maximized { work } else { seen }, place, maximized, zone, work })
+        Some(Landing { monitor: id_of(to), seen: if maximized { work } else { seen }, place, maximized, zone, exact: chosen.is_some() || zone.is_some_and(|z| !z.plain()), work })
     }
 }
 /// Can it change its size? Only then has it any use for a part of a screen.

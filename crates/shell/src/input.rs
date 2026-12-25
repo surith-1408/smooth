@@ -255,8 +255,8 @@ impl App {
         let now = wins::arranged(win, &to);
         let next = zone.keys(now);
         if next.is_empty() {
-            if !zone.plain() {
-                // The nearest Windows has a key for. Its size may still change, and Windows counts it as arranged.
+            if to.exact {
+                // It begins as the nearest one Windows has a key for. Its size may still change, and Windows counts it as arranged.
                 wins::settle(win, &to);
                 wins::front(win);
             }

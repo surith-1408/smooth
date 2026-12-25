@@ -132,7 +132,7 @@ pub fn divisions(size: (f32, f32)) -> &'static [&'static [Zone]] {
 /// A small picture of each of them, side by side.
 pub const TILE: (f32, f32) = (76.0, 48.0);
 const PAD: f32 = 12.0;
-const BETWEEN: f32 = 10.0;
+const BETWEEN: f32 = 18.0;
 pub fn chooser(n: usize) -> (f32, f32) {
     (PAD * 2.0 + n as f32 * (TILE.0 + BETWEEN) - BETWEEN, PAD * 2.0 + TILE.1)
 }

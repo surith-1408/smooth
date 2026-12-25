@@ -101,17 +101,17 @@ pub struct Ribbon {
     pub level: usize,
 }
 pub const RIBBONS: [Ribbon; 4] = [
-    Ribbon { length: 1360.0, speed: 30.0, high: 17.0, phase: 0.4, level: 0 },
-    Ribbon { length: 1720.0, speed: -24.0, high: 18.5, phase: 1.9, level: 1 },
-    Ribbon { length: 1050.0, speed: 44.0, high: 14.5, phase: 3.1, level: 2 },
-    Ribbon { length: 1210.0, speed: -37.0, high: 16.0, phase: 4.4, level: 3 },
+    Ribbon { length: 1360.0, speed: 30.0, high: 14.0, phase: 0.4, level: 0 },
+    Ribbon { length: 1720.0, speed: -24.0, high: 15.2, phase: 1.9, level: 1 },
+    Ribbon { length: 1050.0, speed: 44.0, high: 12.0, phase: 3.1, level: 2 },
+    Ribbon { length: 1210.0, speed: -37.0, high: 13.2, phase: 4.4, level: 3 },
 ];
 impl Ribbon {
     /// How far from the middle its two edges are at `x`. They cross now and then, as if it turned.
     pub fn at(&self, x: f32) -> (f32, f32) {
         let (a, p) = (x / self.length * std::f32::consts::TAU, self.phase);
         let y = self.high * (0.66 * (2.0 * a + p).sin() + 0.34 * (4.0 * a + p * 2.3).sin());
-        let w = 8.5 * (a + p * 1.7).sin();
+        let w = 7.0 * (a + p * 1.7).sin();
         (y + w, y - w)
     }
 }
@@ -221,8 +221,8 @@ mod tests {
         for r in &RIBBONS {
             let ((a, b), (c, d)) = (r.at(0.0), r.at(r.length));
             assert!((a - c).abs() < 0.01 && (b - d).abs() < 0.01, "no jump where it repeats");
-            // The strip is 58 high, and a line has some width and a glow.
-            assert!((0..2500).all(|x| r.at(x as f32).0.abs().max(r.at(x as f32).1.abs()) < 26.5));
+            // The strip is 48 high, and a line has some width and a glow.
+            assert!((0..2500).all(|x| r.at(x as f32).0.abs().max(r.at(x as f32).1.abs()) < 22.0));
             assert!(r.level < 5);
         }
     }

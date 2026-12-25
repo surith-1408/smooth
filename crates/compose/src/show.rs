@@ -56,7 +56,7 @@ pub struct Plan<'a> {
 const LEVEL: [&str; 5] = ["a", "b", "c", "d", "e"];
 /// How far the glow reaches, and the corner of its picture.
 const REACH: f32 = 11.0;
-const CORNER: f32 = 20.0;
+const CORNER: f32 = 17.0;
 
 pub struct Show {
     /// Belongs behind the islands.
