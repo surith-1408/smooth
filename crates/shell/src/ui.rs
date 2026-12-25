@@ -24,6 +24,7 @@ pub mod g {
     pub const PLAY: char = '\u{F5B0}';
     pub const PAUSE: char = '\u{F8AE}';
     pub const NEXT: char = '\u{F8AD}';
+    pub const SHUFFLE: char = '\u{E8B1}';
     pub const PREV: char = '\u{F8AC}';
     pub const BELL: char = '\u{EA8F}';
     pub const CALENDAR: char = '\u{E787}';

@@ -490,3 +490,4 @@ Open the player = Otwórz odtwarzacz
 Smooth settings = Ustawienia Smooth
 Show a card while pointing = Pokazuj kartę po najechaniu
 Rest on an island for a moment to see the most important = Zatrzymaj wskaźnik na wyspie, by zobaczyć to, co najważniejsze
+Shuffle = Losowo

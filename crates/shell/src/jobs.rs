@@ -492,7 +492,7 @@ pub fn floor(link: &Link, screen: isize, from: Ground, flip: bool, solid: Color,
             }
         };
         let Some(p) = p else { return };
-        let to = ((p.w as usize / 24).max(16), 5);
+        let to = ((p.w as usize / 24).max(16), 2);
         let bgra = smooth_core::floor::frost(&p.bgra, (p.w as usize, p.h as usize), to, flip, (tint, much));
         let w = to.0.min(p.w as usize) as u32;
         if w > 0 && !bgra.is_empty() {

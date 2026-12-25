@@ -160,6 +160,10 @@ impl App {
                         self.dirty |= topic::MEDIA;
                     }
                 }
+                if let (media::Cmd::Shuffle(on), Some(t)) = (c, &mut self.st.track) {
+                    t.shuffle = on;
+                    self.dirty |= topic::MEDIA;
+                }
                 let _ = self.to.media.send(c);
             }
             Act::Timer(s) => self.timer(s, false),

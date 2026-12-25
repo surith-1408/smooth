@@ -147,6 +147,18 @@ pub fn media(ui: &mut Ui, r: Rect) {
     }
     a.cut_left(14.0);
     let mut top = a.cut_top(40.0);
+    if t.can_shuffle {
+        // Only where the player lets others change it.
+        let b = top.cut_right(30.0);
+        let b = rect(b.x, b.y, 28.0, 28.0);
+        ui.p.icon(g::SHUFFLE, b, 14.0, if t.shuffle { tint.mix(c.text, 0.3) } else { c.dim });
+        if t.shuffle {
+            ui.p.circle(b.cx(), b.bottom() - 2.0, 1.6, tint.mix(c.text, 0.3));
+        }
+        let s = ui.spot(b, tr("Shuffle"), 14.0, Act::Media(smooth_platform::media::Cmd::Shuffle(!t.shuffle)));
+        s.role = Role::Toggle(t.shuffle);
+        s.tip = Some(tr("Shuffle").into());
+    }
     if t.sources > 1 {
         let b = top.cut_right(30.0);
         ui.icon_button(rect(b.x, b.y, 28.0, 28.0), g::CAST, tr("Another player"), Act::Media(smooth_platform::media::Cmd::Other));

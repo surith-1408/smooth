@@ -33,18 +33,21 @@ pub fn frost(bgra: &[u8], (w, h): (usize, usize), to: (usize, usize), flip: bool
         return vec![];
     }
     let mut v = vec![[0f32; 3]; tw * th];
+    let mut some: Vec<u8> = vec![];
     for (y, row) in v.chunks_mut(tw).enumerate() {
         let y = if flip { th - 1 - y } else { y };
         let (y0, y1) = (y * h / th, ((y + 1) * h / th).max(y * h / th + 1));
         for (x, out) in row.iter_mut().enumerate() {
             let (x0, x1) = (x * w / tw, ((x + 1) * w / tw).max(x * w / tw + 1));
-            for sy in y0..y1 {
-                for q in bgra[(sy * w + x0) * 4..(sy * w + x1) * 4].as_chunks::<4>().0 {
-                    (0..3).for_each(|i| out[i] += q[i] as f32);
+            // What most of it looks like, not the average: letters and lines leave no trace.
+            for (i, c) in out.iter_mut().enumerate() {
+                some.clear();
+                for sy in y0..y1 {
+                    some.extend(bgra[(sy * w + x0) * 4..(sy * w + x1) * 4].as_chunks::<4>().0.iter().map(|q| q[i]));
                 }
+                let mid = some.len() / 2;
+                *c = *some.select_nth_unstable(mid).1 as f32;
             }
-            let n = ((y1 - y0) * (x1 - x0)) as f32;
-            out.iter_mut().for_each(|c| *c /= n);
         }
     }
     // Neighbours run into each other. Twice, or one would see the steps.
@@ -90,7 +93,7 @@ mod tests {
             let (x, y) = (i % w, i / w);
             let c = if x < 960 {
                 [40, 30, 30]
-            } else if x % 9 == 0 && y % 3 == 0 {
+            } else if x % 9 < 3 && y % 3 < 2 {
                 [0, 0, 0]
             } else {
                 [250, 250, 250]
@@ -101,7 +104,7 @@ mod tests {
         assert_eq!(v.len(), 80 * 5 * 4);
         let at = |x: usize, y: usize| v[(y * 80 + x) * 4];
         assert_eq!((at(0, 0), at(30, 4)), (40, 40));
-        assert!((235..250).contains(&at(60, 2)) && at(60, 2).abs_diff(at(61, 2)) < 4, "no letters");
+        assert_eq!((at(60, 2), at(61, 0)), (250, 250), "no letters");
         assert!((38..44).all(|x| at(x, 2) <= at(x + 1, 2)) && at(40, 2) > 80 && at(40, 2) < 235, "no seam between two windows");
         // Upside down, tinted, and opaque.
         let two: Vec<u8> = [[10u8, 10, 10, 0]; 50].concat().into_iter().chain([[200u8, 200, 200, 0]; 50].concat()).collect();

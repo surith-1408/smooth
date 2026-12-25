@@ -25,6 +25,7 @@ The first version of this fork. It has all of Smooth 0.4.1, what was added to th
   It works for the pictures above the bar too.
 - The window switcher is wide rather than square, and each picture has the shape of its window.
 - The icon under the pointer stands out: those next to it hardly grow any more.
+- A button for shuffle next to the title of what is playing, where the player allows it.
 - A click on the cover or the title of what is playing goes to the program that plays it.
 - Windows seem to go on behind the bar: where one comes up to it, the strip shows it as if below frosted glass, without covering any of it.
   On the desktop there is nothing but the wallpaper. *Settings → Look → Behind the bar* also has a frosted wallpaper, or nothing.

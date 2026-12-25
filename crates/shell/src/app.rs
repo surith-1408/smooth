@@ -1187,8 +1187,9 @@ impl App {
                     jobs::floor(&self.link, id, jobs::Ground::Wallpaper(s.m.x + s.m.w / 2, s.m.y + s.m.h / 2), false, solid, vec![(l, r)]);
                 }
             } else if !busy {
-                // Whatever is open above the bar would be taken for the window. Clear of the shadows of the islands.
-                let (off, high) = ((14.0 * s.scale) as i32, (64.0 * s.scale) as i32);
+                // Whatever is open above the bar would be taken for the window. Clear of the shadows of the islands, but no more
+                // than what is right there: a picture further up has no business behind the bar.
+                let (off, high) = ((12.0 * s.scale) as i32, (12.0 * s.scale) as i32);
                 jobs::floor(&self.link, id, jobs::Ground::Screen(l, if below { top - off - high } else { bottom + off }, r - l, high), true, solid, parts);
             }
         }
@@ -1197,7 +1198,8 @@ impl App {
             self.floor_soon -= 1;
             self.after(Tick::Floor, 320);
         } else if any && self.visible && !self.game {
-            self.after(Tick::Floor, 2000);
+            // With nobody there it changes less, and nobody sees it.
+            self.after(Tick::Floor, if util::idle_seconds() > 20 { 10_000 } else { 2000 });
         }
     }
     pub fn wallpaper(&self) {
