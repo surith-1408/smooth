@@ -332,7 +332,7 @@ impl Show {
         let to = if up { 1.0 } else { -1.0 };
         let a = self.gfx.compositor.CreateSpringScalarAnimation()?;
         a.SetDampingRatio(0.55)?;
-        a.SetPeriod(span(Duration::from_millis(70)))?;
+        a.SetPeriod(span(Duration::from_millis(34)))?;
         a.SetFinalValue(&single(to)?)?;
         self.props.StartAnimation(&HSTRING::from(format!("s{n}")), &a)
     }

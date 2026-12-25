@@ -4,13 +4,14 @@ use crate::util::{process_path, take};
 use crate::Post;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Devices::Properties::DEVPKEY_Device_FriendlyName;
-use windows::Win32::Foundation::PROPERTYKEY;
+use windows::Win32::Foundation::{HANDLE, PROPERTYKEY};
 use windows::Win32::Media::Audio::Endpoints::*;
 use windows::Win32::Media::Audio::*;
 use windows::Win32::System::Com::*;
+use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
 
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Device {
@@ -259,7 +260,8 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
 pub const BANDS: usize = 5;
 static LISTENING: AtomicU32 = AtomicU32::new(0);
 
-/// Listen to what is being played and report how loud each band is, about 30 times a second.
+/// Listen to what is being played and report how loud each band is: about 30 times a second, and at once when one of them
+/// jumps, so that whatever moves to it is not late.
 /// Only the loudness leaves this function; the sound itself is thrown away.
 pub fn listen(post: Post<[f32; BANDS]>) {
     let me = LISTENING.fetch_add(1, Relaxed) + 1;
@@ -282,9 +284,28 @@ fn capture(me: u32, post: &Post<[f32; BANDS]>) -> Result<()> {
         let c: IAudioClient = d.Activate(CLSCTX_ALL, None)?;
         let f = c.GetMixFormat()?;
         let (channels, rate, bits) = ((*f).nChannels as usize, (*f).nSamplesPerSec as f32, (*f).wBitsPerSample);
-        let r = c.Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, 2_000_000, 0, f, None);
+        // To be woken by every packet, where that works.
+        let open = |c: &IAudioClient, more: u32| c.Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK | more, 2_000_000, 0, f, None);
+        let woken = || -> Result<Owned<HANDLE>> {
+            open(&c, AUDCLNT_STREAMFLAGS_EVENTCALLBACK)?;
+            let e = Owned::new(CreateEventW(None, false, false, None)?);
+            c.SetEventHandle(*e)?;
+            Ok(e)
+        };
+        let (c, event) = match woken() {
+            Ok(e) => (c.clone(), Some(e)),
+            Err(_) => {
+                // A client that has failed cannot be used again.
+                let c: IAudioClient = d.Activate(CLSCTX_ALL, None)?;
+                let r = open(&c, 0);
+                if r.is_err() {
+                    CoTaskMemFree(Some(f as _));
+                }
+                r?;
+                (c, None)
+            }
+        };
         CoTaskMemFree(Some(f as _));
-        r?;
         // The shared mix is always 32-bit float.
         if bits != 32 || channels == 0 {
             return Ok(());
@@ -295,9 +316,14 @@ fn capture(me: u32, post: &Post<[f32; BANDS]>) -> Result<()> {
         let mut at = 0;
         let mut out = [0f32; BANDS];
         let mut quiet = 0;
+        let (mut told, mut told_at, mut before) = (out, Instant::now(), Instant::now());
         while LISTENING.load(Relaxed) == me {
-            std::thread::sleep(Duration::from_millis(33));
-            let mut any = false;
+            // Every packet, about each 10 ms. In silence none come.
+            match &event {
+                Some(e) => _ = WaitForSingleObject(**e, 33),
+                None => std::thread::sleep(Duration::from_millis(15)),
+            }
+            let (mut any, mut came) = (false, false);
             while cap.GetNextPacketSize()? > 0 {
                 let (mut p, mut n, mut flags) = (std::ptr::null_mut(), 0u32, 0u32);
                 cap.GetBuffer(&mut p, &mut n, &mut flags, None, None)?;
@@ -308,13 +334,25 @@ fn capture(me: u32, post: &Post<[f32; BANDS]>) -> Result<()> {
                     at = (at + 1) % N;
                 }
                 any |= n > 0 && !silent;
+                came |= n > 0;
                 cap.ReleaseBuffer(n)?;
             }
+            // Being early is not silence. That is when nothing has come for a while.
+            if !came && before.elapsed() < Duration::from_millis(45) {
+                continue;
+            }
+            let dt = before.elapsed().as_secs_f32();
+            before = Instant::now();
             let now = if any { bands(&ring, at, rate) } else { [0.0; BANDS] };
             for (o, n) in out.iter_mut().zip(now) {
                 // Up at once, down gently.
-                *o = if n > *o { *o + (n - *o) * 0.65 } else { *o * 0.80 + n * 0.20 };
+                *o = if n > *o { *o + (n - *o) * 0.8 } else { n + (*o - n) * (-dt / 0.15).exp() };
             }
+            let jumps = out.iter().zip(&told).any(|(o, t)| o - t > 0.05);
+            if !jumps && told_at.elapsed() < Duration::from_millis(30) {
+                continue;
+            }
+            (told, told_at) = (out, Instant::now());
             quiet = if out.iter().all(|v| *v < 0.01) { quiet + 1 } else { 0 };
             if quiet < 4 {
                 post(out);

@@ -12,6 +12,7 @@ The first version of this fork. It has all of Smooth 0.4.1, what was added to th
 - Alt+Tab pressed twice in quick succession no longer ends up at the third window the next time.
 - Alt+Tab starts with the window used last, also when another one stays on top.
 - The pointer no longer chooses a window in the switcher just by being there. A click still does.
+- The settings stay where they are scrolled to when something is changed.
 
 ### New
 

@@ -992,13 +992,15 @@ impl App {
                 }
             }
             Msg::Levels(v) => {
+                // What is new is seen at once, what fades takes its time.
+                let time = if v.iter().zip(&st.levels).any(|(v, was)| v - was > 0.04) { 25 } else { 60 };
                 st.levels = v;
                 let now = Instant::now();
                 let plucked = self.strings.0.hear(&v, now.duration_since(self.strings.1).as_secs_f32());
                 self.strings.1 = now;
                 self.screens.iter().for_each(|s| s.pluck(&plucked));
                 for s in self.screens.iter().filter(|s| s.has_wave() || s.performing()) {
-                    s.levels(&v, Duration::from_millis(60));
+                    s.levels(&v, Duration::from_millis(time));
                 }
             }
             Msg::Sound(s) => {
@@ -2159,10 +2161,19 @@ impl App {
         }
         if was.general.size != now.general.size || was.bar.edge != now.bar.edge || was.bar.all_screens != now.bar.all_screens {
             let open = self.shown.panel.clone();
+            let down = self.screens.iter().find_map(|s| s.surface(Slot::Sheet)).map_or(0.0, |s| s.page.scrolled());
             self.start_over();
             // Stay in the settings while trying things out.
             if let Some(p) = open {
                 self.open(p.what, Some(p.monitor), None);
+                let dirty = std::mem::take(&mut self.dirty);
+                self.refresh(dirty);
+                for s in &mut self.screens {
+                    s.with(&self.st, self.motion, Slot::Sheet, |cx, s| {
+                        let what = s.what.clone();
+                        s.page.resume(cx, &what, down)
+                    });
+                }
             }
         }
         let g = |c: &Config| {

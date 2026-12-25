@@ -734,6 +734,17 @@ impl Page {
             None => Ok(()),
         }
     }
+    /// How far down the list is, to go on there in a page that takes the place of this one.
+    pub fn scrolled(&self) -> f32 {
+        self.body.as_ref().map_or(0.0, |b| b.scroll)
+    }
+    pub fn resume(&mut self, cx: &Cx, w: &What, at: f32) -> Result<()> {
+        let Some(b) = self.body.as_mut().filter(|b| b.scroll != at.min(b.limit())) else { return Ok(()) };
+        b.scroll = at.clamp(0.0, b.limit());
+        b.paint(cx, w, false)?;
+        glide(&b.scroller, 0.0, -(b.scroll * cx.scale).round(), None)?;
+        b.mark(cx.scale, None)
+    }
     /// Returns whether there was anything to scroll. The pointer may be anywhere on the page.
     pub fn scroll(&mut self, cx: &Cx, w: &What, by: f32) -> Result<bool> {
         let spring = cx.motion.follow().map(|s| Spring::new(s.omega, 1.0));
@@ -849,6 +860,7 @@ impl Surface {
         }
         let mut next = Page::new(cx, &self.glass)?;
         next.paint(cx, &self.glass, &self.what, self.rect, false)?;
+        next.resume(cx, &self.what, self.page.scrolled())?;
         std::mem::replace(&mut self.page, next).remove(&self.glass);
         Ok(())
     }
