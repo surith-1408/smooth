@@ -97,7 +97,12 @@ impl App {
     }
     fn moved(&mut self, h: isize, x: i32, y: i32) {
         let Some(n) = self.index(h) else { return };
-        self.last = (self.screens[n].m.x + x, self.screens[n].m.y + y);
+        let pos = (self.screens[n].m.x + x, self.screens[n].m.y + y);
+        self.last = pos;
+        if self.switch_cursor.is_some() && pointer_moved(&mut self.switch_cursor, pos) && matches!(self.hover, Some((_, Slot::Sheet, _))) {
+            // Re-evaluate hover if a synthetic move already cached the spot under the still cursor.
+            self.hover = None;
+        }
         if matches!(self.grab, Grab::Window) {
             return self.haul();
         }
@@ -377,6 +382,10 @@ impl App {
             return;
         };
         let place = place.unwrap();
+        // A tray right-click hands focus over on release, after the click is confirmed.
+        if button != Button::Right || !matches!(spot.alt, Act::TrayMenu(_)) {
+            self.resume_tray_input(h);
+        }
         // Using a panel that opened by itself makes it stay, and gives it the keyboard.
         if self.soft && button == Button::Left && matches!(spot.act, Act::Field(_)) {
             self.keep_open(h);
@@ -1202,6 +1211,17 @@ fn first_tray<'a>(mut spots: impl Iterator<Item = (Place, &'a Act)>) -> Option<P
     spots.find_map(|(p, a)| matches!(a, Act::Tray(_)).then_some(p))
 }
 
+fn pointer_moved(origin: &mut Option<(i32, i32)>, at: (i32, i32)) -> bool {
+    match *origin {
+        Some(start) if (at.0 - start.0).abs().max((at.1 - start.1).abs()) <= 4 => false,
+        Some(_) => {
+            *origin = None;
+            true
+        }
+        None => true,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1212,5 +1232,16 @@ mod tests {
         assert_eq!(first_tray(controls.into_iter()), None);
         let icons = [(Place::Chrome(1), &Act::Tray(3)), (Place::Chrome(2), &Act::Tray(6))];
         assert_eq!(first_tray(controls.into_iter().chain(icons)), Some(Place::Chrome(1)));
+    }
+
+    #[test]
+    fn switcher_ignores_still_cursor_until_it_moves() {
+        let mut origin = Some((500, 300));
+        assert!(!pointer_moved(&mut origin, (500, 300)));
+        assert!(!pointer_moved(&mut origin, (504, 297)));
+        assert_eq!(origin, Some((500, 300)));
+        assert!(pointer_moved(&mut origin, (505, 300)));
+        assert_eq!(origin, None);
+        assert!(pointer_moved(&mut origin, (500, 300)));
     }
 }

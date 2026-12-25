@@ -3,7 +3,9 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
-## Unreleased
+## 1.0.0
+
+The first version of this fork. It has all of Smooth 0.4.1, what was added to the original up to 25 December 2026, and this:
 
 ### Fixed
 
@@ -17,6 +19,7 @@ those who use Smooth: what they will notice, in plain words.
 - Rest on an island for a moment and a small card shows the most important: controls for the music, what is planned today, the next hours
   of the weather, the programs that need the most. *Settings → Bar* switches it off.
 - The settings of Windows are one click away wherever those of Smooth are: in Home, in the quick settings and in the menu of the bar.
+- New versions come from this fork, so an update does not take away what is different here.
 - The window switcher is wide rather than square, and each picture has the shape of its window.
 - The icon under the pointer stands out: those next to it hardly grow any more.
 - A click on the cover or the title of what is playing goes to the program that plays it.
