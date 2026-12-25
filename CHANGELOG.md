@@ -17,7 +17,8 @@ The first version of this fork. It has all of Smooth 0.4.1, what was added to th
 
 - The bar moves to your music: waves, bars, or both, with a halo around the islands if you like. The colours are a mix of the album
   cover, the windows that are open and the wallpaper, and all of it shows dimly through the islands. It fades out when the music
-  stops. *Settings → Appearance → While music plays* has the choices and switches it off.
+  stops. *Settings → Appearance → While music plays* has the choices, a slider
+  for how far it moves, and switches it off.
 
 ### Better
 
@@ -36,7 +37,7 @@ The first version of this fork. It has all of Smooth 0.4.1, what was added to th
 - A button for shuffle next to the title of what is playing, where the player allows it.
 - A click on the cover or the title of what is playing goes to the program that plays it.
 - Windows seem to go on behind the bar: where one comes up to it, the strip shows it as if below frosted glass, without covering any of it.
-  On the desktop there is nothing but the wallpaper. *Settings → Look → Behind the bar* also has a frosted wallpaper, or nothing.
+  On the desktop there is nothing but the wallpaper. *Settings → Appearance → Behind the bar* also has a frosted wallpaper, or nothing.
 - The accent can follow the one of Windows, or the cover of the music that plays: W and ♪ next to the colours.
 
 ## 0.4.1

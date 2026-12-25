@@ -225,6 +225,10 @@ fn rows(l: &mut List, p: Page) {
                 picks!(cfg.look.music, look.music; tr("Waves") => Show::Waves, tr("Bars") => Show::Bars, tr("Both") => Show::Both, tr("Nothing") => Show::Off),
             );
             if cfg.look.music != Show::Off {
+                if let Some(q) = l.row(tr("Movement"), tr("How far it goes up and down"), 230.0) {
+                    let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
+                    l.ui.slider(r, cfg.look.music_swing, None, tr("Movement"), Slide::Swing);
+                }
                 l.toggle(tr("Halo"), tr("The islands glow as well"), cfg.look.music_halo, |c| c.look.music_halo ^= true);
                 l.toggle(tr("See-through islands"), tr("It shows through them too, but dimmer"), cfg.look.music_through, |c| c.look.music_through ^= true);
                 l.pick(

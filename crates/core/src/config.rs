@@ -178,6 +178,8 @@ pub struct Look {
     /// It can be seen through the islands.
     pub music_through: bool,
     pub music_colours: Mix,
+    /// How far it moves, 0–1.
+    pub music_swing: f32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -308,6 +310,7 @@ impl Default for Look {
             music_halo: false,
             music_through: true,
             music_colours: Mix::All,
+            music_swing: 0.7,
         }
     }
 }
@@ -419,6 +422,7 @@ impl Config {
             }
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
+        self.look.music_swing = if self.look.music_swing.is_finite() { self.look.music_swing.clamp(0.0, 1.0) } else { 0.7 };
         let a = self.look.accent.as_str();
         if !["", WINDOWS, MUSIC].contains(&a) && Color::parse(a).is_none() {
             self.look.accent.clear();

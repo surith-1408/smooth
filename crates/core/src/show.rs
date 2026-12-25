@@ -99,12 +99,16 @@ pub struct Ribbon {
     high: f32,
     phase: f32,
     pub level: usize,
+    /// Seconds for once up and down. No two are alike, so they meet and part.
+    pub beat: f32,
 }
+/// No edge of a ribbon gets further from the middle than this.
+pub const HIGH: f32 = 26.5;
 pub const RIBBONS: [Ribbon; 4] = [
-    Ribbon { length: 1933.0, speed: 30.0, high: 17.0, phase: 0.4, level: 0 },
-    Ribbon { length: 2452.0, speed: -24.0, high: 18.5, phase: 1.9, level: 1 },
-    Ribbon { length: 1500.0, speed: 44.0, high: 14.5, phase: 3.1, level: 2 },
-    Ribbon { length: 1733.0, speed: -37.0, high: 16.0, phase: 4.4, level: 3 },
+    Ribbon { length: 1933.0, speed: 75.0, high: 17.0, phase: 0.4, level: 0, beat: 1.9 },
+    Ribbon { length: 2452.0, speed: -60.0, high: 18.5, phase: 1.9, level: 1, beat: 2.6 },
+    Ribbon { length: 1500.0, speed: 110.0, high: 14.5, phase: 3.1, level: 2, beat: 3.3 },
+    Ribbon { length: 1733.0, speed: -92.0, high: 16.0, phase: 4.4, level: 3, beat: 2.2 },
 ];
 impl Ribbon {
     /// How far from the middle its two edges are at `x`. They cross now and then, as if it turned.
@@ -182,7 +186,7 @@ mod tests {
             let ((a, b), (c, d)) = (r.at(0.0), r.at(r.length));
             assert!((a - c).abs() < 0.01 && (b - d).abs() < 0.01, "no jump where it repeats");
             // The strip is 58 high, and a line has some width and a glow.
-            assert!((0..2500).all(|x| r.at(x as f32).0.abs().max(r.at(x as f32).1.abs()) < 26.5));
+            assert!((0..2500).all(|x| r.at(x as f32).0.abs().max(r.at(x as f32).1.abs()) < HIGH));
             assert!(r.level < 5);
         }
     }

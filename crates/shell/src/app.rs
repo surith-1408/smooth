@@ -2136,6 +2136,9 @@ impl App {
         }
         self.unsaved.config = true;
         self.after(Tick::Save, 400);
+        if was.look.music_swing != now.look.music_swing {
+            self.screens.iter().for_each(|s| s.swing(&self.st));
+        }
         if was.look != now.look || was.general.language != now.general.language {
             self.tune = self.tune_now();
             if was.look.font != now.look.font {

@@ -506,3 +506,5 @@ The album cover, the open windows and the wallpaper = Okładka albumu, otwarte o
 All three = Wszystkie
 Album and windows = Album i okna
 Album = Album
+Movement = Ruch
+How far it goes up and down = Jak wysoko się unosi i opada

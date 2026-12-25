@@ -133,6 +133,8 @@ pub enum Slide {
     App(String),
     Seek,
     Tint,
+    /// How far the show along the bar moves.
+    Swing,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

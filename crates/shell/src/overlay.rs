@@ -376,7 +376,7 @@ impl Overlay {
         use smooth_core::show;
         let (_, top, _, bottom) = self.strip_at(st);
         let stops: Vec<f32> = (0..show::STOPS).map(show::stop).collect();
-        let shapes = show::RIBBONS.map(|r| (r.length, r.speed, r.level, move |x: f32| r.at(x)));
+        let shapes = show::RIBBONS.map(|r| (r.length, r.speed, r.level, r.beat, move |x: f32| r.at(x)));
         let kind = want.kind;
         let waves = matches!(kind, Kind::Waves | Kind::Both);
         let plan = Plan {
@@ -384,7 +384,7 @@ impl Overlay {
             scale: self.scale,
             hangs: want.top,
             stops: &stops,
-            ribbons: shapes.iter().filter(|_| waves).map(|(length, speed, level, at)| Ribbon { length: *length, speed: *speed, level: *level, at }).collect(),
+            ribbons: shapes.iter().filter(|_| waves).map(|(length, speed, level, beat, at)| Ribbon { length: *length, speed: *speed, level: *level, beat: *beat, high: show::HIGH, at }).collect(),
             bars: matches!(kind, Kind::Bars | Kind::Both).then_some(Bars { parts: 12, strength: if waves { 0.5 } else { 0.9 }, high: &show::bar, by: &|part, k| show::moved_by(part, 12, k) }),
             halo: want.halo.then_some(if waves { 0.75 } else { 0.9 }),
             through: want.through.then_some(0.42),
@@ -393,6 +393,7 @@ impl Overlay {
         let s = Show::new(&self.gfx, &plan, colours)?;
         self.root.Children()?.InsertBelow(&s.visual, &self.bars)?;
         s.set(&st.levels, Duration::ZERO)?;
+        s.swing(st.cfg.look.music_swing, Duration::ZERO)?;
         s.show(true, time)?;
         if let Some((_, old, _)) = self.stage.replace((want, s, true)) {
             old.show(false, motion.popover())?;
@@ -401,6 +402,11 @@ impl Overlay {
             }
         }
         self.dress(true)
+    }
+    pub fn swing(&self, st: &State) {
+        if let Some(s) = &self.stage {
+            let _ = s.1.swing(st.cfg.look.music_swing, Duration::from_millis(120));
+        }
     }
     /// Is it on, and as the settings want it?
     pub fn performs(&self, st: &State) -> bool {

@@ -590,6 +590,7 @@ impl App {
                     self.dirty |= topic::MEDIA;
                 }
             }
+            Slide::Swing => self.set(|c| c.look.music_swing = v),
             Slide::Tint => self.set(|c| c.look.tint = 0.3 + 0.65 * v),
         }
     }

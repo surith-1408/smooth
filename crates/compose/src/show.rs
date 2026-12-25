@@ -23,6 +23,10 @@ pub struct Ribbon<'a> {
     pub length: f32,
     pub speed: f32,
     pub level: usize,
+    /// Seconds for once up and down.
+    pub beat: f32,
+    /// No edge gets further from the middle than this.
+    pub high: f32,
     pub at: &'a dyn Fn(f32) -> (f32, f32),
 }
 /// `high`: how high the bar of that number gets, 0–1. `by`: which two levels move the bars of a part, and how much of the
@@ -77,7 +81,7 @@ impl Show {
     pub fn new(gfx: &Rc<Gfx>, p: &Plan, colours: &[Color]) -> Result<Show> {
         let c = &gfx.compositor;
         let props = c.CreatePropertySet()?;
-        for n in LEVEL.iter().chain(&["on"]) {
+        for n in LEVEL.iter().chain(&["on", "m"]) {
             props.InsertScalar(&HSTRING::from(*n), 0.0)?;
         }
         for (i, col) in ends(colours).enumerate() {
@@ -185,7 +189,7 @@ impl Show {
             let inside: Vec<_> = up.iter().chain(down.iter().rev()).copied().collect();
             p.line(&inside, 0.0, Color::WHITE.alpha(0.2));
             for side in [&up, &down] {
-                for (width, a) in [(5.6, 0.16), (2.9, 0.3), (1.2, 0.95)] {
+                for (width, a) in [(5.6, 0.16), (2.9, 0.3), (1.6, 0.95)] {
                     p.line(side, width, Color::WHITE.alpha(a));
                 }
             }
@@ -201,7 +205,21 @@ impl Show {
         let b = l.brush();
         b.StartAnimation(h!("Offset.X"), &a)?;
         b.SetCenterPoint(v2(0.0, self.at.h / 2.0))?;
-        b.StartAnimation(h!("Scale.Y"), &self.expr(&format!("0.42 + 0.58 * p.{}", LEVEL[r.level]))?)?;
+        // Music is seldom quiet, so only the upper part of the level counts, or it would hardly move. What a ribbon does
+        // not fill of the strip is the room it has to go up and down in.
+        let n = HSTRING::from(format!("s{}", self._layers.len()));
+        self.props.InsertScalar(&n, 0.0)?;
+        let turn = c.CreateScalarKeyFrameAnimation()?;
+        turn.InsertKeyFrame(0.0, 0.0)?;
+        turn.InsertKeyFrameWithEasingFunction(1.0, std::f32::consts::TAU, &c.CreateLinearEasingFunction()?)?;
+        turn.SetDuration(span(Duration::from_secs_f32(r.beat)))?;
+        turn.SetIterationBehavior(AnimationIterationBehavior::Forever)?;
+        self.props.StartAnimation(&n, &turn)?;
+        let loud = format!("Clamp((p.{} - 0.3) / 0.6, 0, 1)", LEVEL[r.level]);
+        let tall = format!("(0.5 - 0.1 * p.m + (0.1 + 0.35 * p.m) * {loud})");
+        b.StartAnimation(h!("Scale.Y"), &self.expr(&tall)?)?;
+        let (room, high) = (self.at.h / 2.0 - 1.5 * scale, r.high * scale);
+        b.StartAnimation(h!("Offset.Y"), &self.expr(&format!("p.m * ({room} - {high} * {tall}) * (0.5 + 0.5 * {loud}) * Sin(p.{n})"))?)?;
         let v = self.masked(&self.gradient(0.0, self.at.w)?, b)?;
         v.SetSize(v2(self.at.w, self.at.h))?;
         self.inner.Children()?.InsertAtTop(&v)?;
@@ -247,7 +265,7 @@ impl Show {
                 v.SetOffset(v3(from, 0.0))?;
                 v.SetCenterPoint(v3(0.0, if hangs { 0.0 } else { h }))?;
                 let (x, y, t) = (b.by)(part, kind);
-                v.StartAnimation(h!("Scale.Y"), &self.expr(&format!("0.07 + 0.93 * (p.{} * {} + p.{} * {t})", LEVEL[x], 1.0 - t, LEVEL[y]))?)?;
+                v.StartAnimation(h!("Scale.Y"), &self.expr(&format!("0.07 + 0.93 * Min(1, 0.3 + p.m) * (p.{} * {} + p.{} * {t})", LEVEL[x], 1.0 - t, LEVEL[y]))?)?;
                 self.inner.Children()?.InsertAtTop(&v)?;
             }
         }
@@ -299,6 +317,10 @@ impl Show {
         a.InsertKeyFrameWithEasingFunction(1.0, v, &c.CreateLinearEasingFunction()?)?;
         a.SetDuration(span(time.max(Duration::from_millis(1))))?;
         self.props.StartAnimation(&HSTRING::from(name), &a)
+    }
+    /// How far it moves, 0–1.
+    pub fn swing(&self, v: f32, time: Duration) -> Result<()> {
+        self.go("m", v, time)
     }
     pub fn colours(&self, colours: &[Color], time: Duration) -> Result<()> {
         let c = &self.gfx.compositor;
