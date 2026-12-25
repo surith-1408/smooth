@@ -43,6 +43,8 @@ pub enum What {
     Windows(String),
     /// One of them, taken from there by the pointer.
     Carried(isize),
+    /// The ways to divide the screen, while it is carried, and what the pointer is on: which one, and which part of it.
+    Division(Option<(usize, usize)>),
     Menu(Menu),
     Tip(String),
     Settings(Page),

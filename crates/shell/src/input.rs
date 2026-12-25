@@ -159,7 +159,7 @@ impl App {
                         // The card has a size of its own, so it is held at the same part of it.
                         let (w, h) = crate::views::widgets::PREVIEW;
                         let grip = ((px - r.x) / r.w * w, (py - r.y) / r.h * h);
-                        self.shown.cargo = Some(Cargo { win, at: self.last, grip, home: Rect::default(), to: None });
+                        self.shown.cargo = Some(Cargo { win, at: self.last, grip, home: Rect::default(), to: None, parts: None });
                         self.haul();
                     }
                     // The same with the mouse: take the music and pull it aside.
@@ -181,7 +181,7 @@ impl App {
                         // An earlier press does not count.
                         util::pressed(VK_ESCAPE);
                         self.grab = Grab::Window;
-                        self.shown.cargo = Some(Cargo { win, at: self.last, grip: (px - r.x, py - r.y), home, to: None });
+                        self.shown.cargo = Some(Cargo { win, at: self.last, grip: (px - r.x, py - r.y), home, to: None, parts: None });
                         self.haul();
                     }
                     _ => {}
@@ -220,7 +220,11 @@ impl App {
             s.hit(&self.st, x, y).is_some()
         };
         let back = c.home.contains(x as f32, y as f32) || self.screens.iter().any(glass);
-        c.to = if back { None } else { wins::landing(c.win, x, y) };
+        let here = self.screens.iter().find(|s| x >= s.m.x && x < s.m.x + s.m.w && y >= s.m.y && y < s.m.y + s.m.h);
+        let here = here.filter(|_| wins::resizes(c.win));
+        let chosen = here.and_then(|s| s.chosen(&self.st, c.at));
+        c.parts = here.map(|s| (s.m.id, chosen.map(|c| c.0)));
+        c.to = if back { None } else { wins::landing(c.win, x, y, chosen.map(|c| c.1)) };
         self.shown.cargo = Some(c);
         if self.dirty == 0 {
             // Nothing else has changed, so there is no need to look at everything.
@@ -235,7 +239,7 @@ impl App {
     fn drop_window(&mut self) {
         self.dirty |= topic::VIEW;
         let Some((win, to)) = self.shown.cargo.take().and_then(|c| Some((c.win, c.to?))) else { return };
-        if to.half && !self.run.hands_off && wins::arranges() && wins::prepare(win, &to) {
+        if to.zone.is_some() && !self.run.hands_off && wins::arranges() && wins::prepare(win, &to) {
             // Windows does it, so that it belongs to its own split screen.
             wins::front(win);
             self.snapping = Some((win, to, 0, Instant::now()));
@@ -244,20 +248,29 @@ impl App {
         }
         self.place(win, to);
     }
-    /// See whether Windows has put the window on its side, and ask for it again or do it ourselves.
+    /// See whether Windows has put the window where it should be, and ask for it again or do it ourselves.
     pub fn snap(&mut self) {
         let Some((win, to, tries, since)) = self.snapping.take() else { return };
-        if !wins::exists(win) || wins::arranged(win, &to) {
+        let Some(zone) = to.zone.filter(|_| wins::exists(win)) else { return };
+        let now = wins::arranged(win, &to);
+        let next = zone.keys(now);
+        if next.is_empty() {
+            if !zone.plain() {
+                // The nearest Windows has a key for. Its size may still change, and Windows counts it as arranged.
+                wins::settle(win, &to);
+                wins::front(win);
+            }
             return self.after(Tick::Windows, 50);
         }
-        // From the other side it takes two steps. Windows that run as administrator do not hear us.
-        if tries >= 3 || since.elapsed() > Duration::from_secs(3) {
-            return self.place(win, to);
+        // Windows that run as administrator do not hear us.
+        if tries >= 5 || since.elapsed() > Duration::from_secs(4) {
+            // One that cannot get so small is better where Windows has it than hanging over the edge.
+            return if now.is_some() { self.after(Tick::Windows, 50) } else { self.place(win, to) };
         }
         // Another key that is still down would make something else of it.
         let ready = !keys::busy() && wins::root_owner(wins::foreground()) == wins::root_owner(win);
         if ready {
-            keys::snap(to.left);
+            keys::snap(&next);
         } else {
             wins::front(win);
         }
@@ -269,7 +282,7 @@ impl App {
             if !self.run.hands_off {
                 wins::front(win);
             }
-            if to.half {
+            if to.zone.is_some() {
                 self.settling = Some((win, to));
                 self.later(Tick::Settle, 300);
             }

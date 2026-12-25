@@ -15,6 +15,7 @@ pub mod widgets;
 use crate::state::*;
 use crate::ui::{Ctx, Ui};
 use smooth_compose::painter::Shared;
+use smooth_core::layout;
 
 /// Parts of the state. A view is painted again only when one of its parts changed.
 pub mod topic {
@@ -65,6 +66,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::Settings(_) => tr("Settings").into(),
         What::Welcome(_) => smooth_core::APP.into(),
         What::Switcher => tr("Switch windows").into(),
+        What::Division(_) => tr("Divide the screen").into(),
         What::Menu(Menu::Uninstall(id)) => menu::question(st, id),
         What::Menu(_) => tr("Menu").into(),
         What::Tip(t) => t.clone(),
@@ -100,6 +102,7 @@ pub fn topics(w: &What) -> u32 {
         What::Peek(Peek::System) => SOUND | NET | POWER,
         What::Peek(Peek::Widget(_)) => STATS | ICONS | LIMITS | GITHUB | SCREEN | NET,
         What::Windows(_) | What::Carried(_) => APPS | ICONS,
+        What::Division(_) => VIEW,
         What::Menu(_) => VIEW,
         What::Tip(_) => 0,
         What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE,
@@ -152,6 +155,7 @@ pub fn key(st: &State, w: &What) -> Key {
         // The results are chrome, not a list, and the panel changes size: a page change.
         What::Start => (format!("start{}", st.draft(Field::Search).is_empty()), String::new()),
         What::Update => (format!("update{:?}", std::mem::discriminant(&st.update.stage)), String::new()),
+        What::Division(_) => ("division".into(), String::new()),
         What::Settings(p) => ("settings".into(), format!("{p:?}")),
         w => (format!("{w:?}"), String::new()),
     };
@@ -173,6 +177,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Widget(_) | What::Weather | What::Windows(_) => widgets::size(st, ctx, w),
         What::Peek(p) => peek::size(st, *p),
         What::Carried(_) => widgets::PREVIEW,
+        What::Division(_) => layout::chooser(layout::divisions((ctx.w, ctx.h)).len()),
         What::Menu(m) => menu::size(st, sh, m),
         What::Tip(t) => (sh.measure(t, 12.5, 400, None).0.min(420.0).ceil() + 22.0 + if swatch(t).is_some() { 22.0 } else { 0.0 }, 30.0),
         What::Settings(_) => (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - 90.0)),
@@ -182,7 +187,11 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
 
 /// Whether one simply takes the place of the other, as colours under a moving pointer do.
 pub fn flows(a: &What, b: &What) -> bool {
-    matches!((a, b), (What::Tip(a), What::Tip(b)) if swatch(a).is_some() && swatch(b).is_some())
+    match (a, b) {
+        (What::Tip(a), What::Tip(b)) => swatch(a).is_some() && swatch(b).is_some(),
+        (What::Division(_), What::Division(_)) => true,
+        _ => false,
+    }
 }
 /// A tip that names a colour shows it too.
 fn swatch(t: &str) -> Option<smooth_core::color::Color> {
@@ -195,6 +204,7 @@ pub fn radius(w: &What, h: f32) -> f32 {
         What::Island(_) => (h / 2.0).min(24.0),
         What::Menu(_) => 18.0,
         What::Carried(_) => 15.0,
+        What::Division(_) => 16.0,
         What::Tip(_) => 11.0,
         What::Peek(_) => 22.0,
         What::Widget(_) | What::Weather | What::Windows(_) => 24.0,
@@ -216,6 +226,14 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Widget(_) | What::Weather | What::Windows(_) | What::Carried(_) => widgets::draw(ui, w),
         What::Peek(p) => peek::draw(ui, *p),
         What::Menu(m) => menu::draw(ui, m),
+        What::Division(on) => {
+            for (n, d) in layout::divisions((ui.ctx.w, ui.ctx.h)).iter().enumerate() {
+                for (k, z) in d.iter().enumerate() {
+                    let r = layout::small(n, *z);
+                    ui.p.fill(r, 5.0, if *on == Some((n, k)) { ui.c.accent } else { ui.c.track });
+                }
+            }
+        }
         What::Tip(t) => {
             let mut a = ui.p.area();
             if let Some(c) = swatch(t) {

@@ -58,6 +58,8 @@ pub struct Cargo {
     pub home: Rect,
     /// Where it goes when it is let go now, if anywhere.
     pub to: Option<Landing>,
+    /// The screen the pointer is on, if the window can take a part of it, and which of those it is on.
+    pub parts: Option<(isize, Option<(usize, usize)>)>,
 }
 
 /// Which island a panel grows out of when nothing else is said, if it does.
@@ -186,6 +188,8 @@ pub struct Overlay {
     /// The picture under the pointer, and the outline and the shade of the place the window goes to.
     cargo: Option<Surface>,
     target: Option<[Frame; 2]>,
+    /// The ways to divide the screen.
+    division: Option<Surface>,
     leaving: Vec<(Surface, Option<Carrier>)>,
     /// Drag previews fading out after a drop, and when to remove them.
     fading_drags: Vec<(ContainerVisual, Instant)>,
@@ -256,6 +260,7 @@ impl Overlay {
             tip: None,
             cargo: None,
             target: None,
+            division: None,
             leaving: vec![],
             fading_drags: vec![],
             shot_flight: None,
@@ -299,7 +304,7 @@ impl Overlay {
         };
         self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st))?;
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
-        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
+        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo, &mut self.division].into_iter().flatten()) {
             s.redo(&cx, &self.style)?;
         }
         self.target = None;
@@ -597,25 +602,42 @@ impl Overlay {
         Ok(())
     }
 
+    /// Where the ways to divide the screen are offered: at the top, but the very edge is left for all of it.
+    fn division_at(&self, st: &State) -> Rect {
+        let (w, h) = smooth_core::layout::chooser(smooth_core::layout::divisions((self.ctx.w, self.ctx.h)).len());
+        let y = if st.cfg.bar.edge == Edge::Top { layout::STRIP + 34.0 } else { 34.0 };
+        rect(((self.ctx.w - w) / 2.0).round(), y, w, h)
+    }
+    /// What the pointer is on there.
+    pub fn chosen(&self, st: &State, at: (i32, i32)) -> Option<((usize, usize), smooth_core::layout::Zone)> {
+        let (x, y) = self.point(at.0 - self.m.x, at.1 - self.m.y);
+        let (r, all) = (self.division_at(st), smooth_core::layout::divisions((self.ctx.w, self.ctx.h)));
+        let on = smooth_core::layout::choose(all, (x - r.x, y - r.y))?;
+        Some((on, all[on.0][on.1]))
+    }
     /// The picture of a carried window, if any of it is on this screen.
-    fn card(&self, c: &Cargo) -> Option<Rect> {
+    fn card(&self, st: &State, c: &Cargo) -> Option<Rect> {
         let (x, y) = self.point(c.at.0 - self.m.x, c.at.1 - self.m.y);
+        // Live pictures lie above everything, so it makes room before it hides what there is to choose from.
+        if c.parts.is_some_and(|p| p.0 == self.m.id) && self.division_at(st).inset(-60.0, -70.0).contains(x, y) {
+            return None;
+        }
         let (w, h) = views::widgets::PREVIEW;
         let r = rect(x - c.grip.0, y - c.grip.1, w, h);
         (r.right() > 0.0 && r.x < self.ctx.w && r.bottom() > 0.0 && r.y < self.ctx.h).then_some(r)
     }
-    pub fn concerns(&self, c: &Cargo) -> bool {
-        c.to.is_some_and(|l| l.monitor == self.m.id) || self.card(c).is_some()
+    pub fn concerns(&self, st: &State, c: &Cargo) -> bool {
+        c.to.is_some_and(|l| l.monitor == self.m.id) || c.parts.is_some_and(|p| p.0 == self.m.id) || self.card(st, c).is_some()
     }
     /// The pointer moves with a window, or without one again. Screens next to each other each show
     /// their part of the picture.
     pub fn haul(&mut self, st: &State, motion: Motion, cargo: Option<&Cargo>, dirty: u32) -> Result<()> {
-        if cargo.is_none() && self.cargo.is_none() && self.target.is_none() {
+        if cargo.is_none() && self.cargo.is_none() && self.target.is_none() && self.division.is_none() {
             return Ok(());
         }
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         let size = (self.m.w as f32, self.m.h as f32);
-        let card = cargo.and_then(|c| Some((What::Carried(c.win), self.card(c)?)));
+        let card = cargo.and_then(|c| Some((What::Carried(c.win), self.card(st, c)?)));
         match (self.cargo.as_mut(), &card) {
             (Some(s), Some((what, r))) => s.update(&cx, what, *r, dirty, None)?,
             (None, Some((what, r))) => {
@@ -637,6 +659,23 @@ impl Overlay {
             self.thumbs_at = None;
             let list = self.wanted_pictures();
             self.thumbs.show(&list, 9.0 * self.scale);
+        }
+
+        let parts = cargo.and_then(|c| c.parts).filter(|p| p.0 == self.m.id).map(|p| (What::Division(p.1), self.division_at(st)));
+        match (self.division.as_mut(), parts) {
+            (Some(s), Some((what, r))) => s.update(&cx, &what, r, dirty, None)?,
+            (None, Some((what, r))) => {
+                let s = Surface::new(&cx, &self.style, size, &what, r, (0.5, 0.0))?;
+                self.panels.Children()?.InsertAtTop(&s.glass.root)?;
+                s.glass.pop_in((r.cx() * self.scale, r.y * self.scale), motion.popover())?;
+                self.division = Some(s);
+            }
+            (Some(_), None) => {
+                let s = self.division.take().unwrap();
+                s.glass.pop_out(motion.popover())?;
+                self.leaving.push((s, None));
+            }
+            (None, None) => {}
         }
 
         let k = self.scale;
@@ -738,7 +777,7 @@ impl Overlay {
                 }
             }
         }
-        for s in [&mut self.tip, &mut self.cargo].into_iter().flatten() {
+        for s in [&mut self.tip, &mut self.cargo, &mut self.division].into_iter().flatten() {
             s.swapped = false;
         }
         out
@@ -982,7 +1021,7 @@ impl Overlay {
                 next = Some(next.map_or(t, |n| n.min(t)));
             }
         };
-        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
+        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo, &mut self.division].into_iter().flatten()) {
             soon(s.tick(now));
         }
         self.leaving.retain_mut(|(s, c)| {
