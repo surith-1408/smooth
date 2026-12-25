@@ -263,15 +263,14 @@ impl App {
             self.snapping = Some(s);
             return self.later(Tick::Settle, 60);
         }
-        let next = zone.keys(at.1);
-        if next.is_empty() {
+        let Some(next) = zone.key(at.1) else {
             if to.exact {
                 // It begins as the nearest one Windows has a key for. Its size may still change, and Windows counts it as arranged.
                 wins::settle(win, &to);
                 wins::front(win);
             }
             return self.after(Tick::Windows, 50);
-        }
+        };
         // Windows that run as administrator do not hear us.
         if s.tries >= 6 || s.since.elapsed() > Duration::from_secs(6) {
             // One that cannot get so small is better where Windows has it than hanging over the edge.
@@ -279,7 +278,7 @@ impl App {
         }
         // Another key that is still down would make something else of it.
         if !keys::busy() && wins::root_owner(wins::foreground()) == wins::root_owner(win) {
-            keys::snap(&next);
+            keys::snap(next);
             (s.tries, s.asked, s.still, s.waits) = (s.tries + 1, at, 0, 12);
         } else {
             wins::front(win);

@@ -67,25 +67,18 @@ impl Zone {
         self.w == 6 && (self.x == 0 || self.x == 6)
     }
     /// What to press next, with Win, so that Windows puts the window on the side and the height of this zone; nothing when
-    /// it is there. `now`: where Windows has it, if it has put it anywhere.
-    pub fn keys(self, now: Option<(Side, High)>) -> Vec<Arrow> {
-        let side = if self.side() == Side::Left { Arrow::Left } else { Arrow::Right };
-        let high = match self.y {
-            High::Full => None,
-            High::Top => Some(Arrow::Up),
-            High::Bottom => Some(Arrow::Down),
-        };
-        match now {
-            Some((s, y)) if s == self.side() => match (y, self.y) {
-                (a, b) if a == b => vec![],
-                // From a quarter back to the half.
-                (High::Top, _) => vec![Arrow::Down],
-                (High::Bottom, _) => vec![Arrow::Up],
-                (High::Full, _) => high.into_iter().collect(),
+    /// it is there. `now`: where Windows has it, if it has put it anywhere. One at a time: up maximises a window that is not
+    /// on a side yet, and down minimises it.
+    pub fn key(self, now: Option<(Side, High)>) -> Option<Arrow> {
+        match (now, self.y) {
+            (Some((s, y)), to) if s == self.side() => match (y, to) {
+                (a, b) if a == b => None,
+                // From a quarter back to the half first.
+                (High::Top, _) | (High::Full, High::Bottom) => Some(Arrow::Down),
+                (High::Bottom, _) | (High::Full, _) => Some(Arrow::Up),
             },
-            // From the other side it first comes off, and what comes after that depends on Windows.
-            Some(_) => vec![side],
-            None => [side].into_iter().chain(high).collect(),
+            // From the other side it first comes off.
+            _ => Some(if self.side() == Side::Left { Arrow::Left } else { Arrow::Right }),
         }
     }
 }
@@ -337,11 +330,9 @@ mod tests {
                 for at in &from {
                     let (mut at, mut n) = (*at, 0);
                     loop {
-                        let keys = z.keys(at);
-                        if keys.is_empty() {
-                            break;
-                        }
-                        at = keys.into_iter().fold(at, press);
+                        let Some(k) = z.key(at) else { break };
+                        assert!(at.is_some() || matches!(k, Arrow::Left | Arrow::Right));
+                        at = press(at, k);
                         n += 1;
                         assert!(n < 4, "{z:?}");
                     }

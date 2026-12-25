@@ -243,21 +243,16 @@ pub fn paste() {
         SendInput(&[press(VK_CONTROL, false), press(VK_V, false), press(VK_V, true), press(VK_CONTROL, true)], size_of::<INPUT>() as i32);
     }
 }
-/// Press Win and these arrows for the user: Windows itself then puts the window in front on that side.
-pub fn snap(arrows: &[Arrow]) {
-    let mut all = vec![press(VK_LWIN, false)];
-    for a in arrows {
-        let k = match a {
-            Arrow::Left => VK_LEFT,
-            Arrow::Right => VK_RIGHT,
-            Arrow::Up => VK_UP,
-            Arrow::Down => VK_DOWN,
-        };
-        all.extend([press(k, false), press(k, true)]);
-    }
-    all.push(press(VK_LWIN, true));
+/// Press Win and an arrow for the user: Windows itself then puts the window in front on that side.
+pub fn snap(to: Arrow) {
+    let k = match to {
+        Arrow::Left => VK_LEFT,
+        Arrow::Right => VK_RIGHT,
+        Arrow::Up => VK_UP,
+        Arrow::Down => VK_DOWN,
+    };
     unsafe {
-        SendInput(&all, size_of::<INPUT>() as i32);
+        SendInput(&[press(VK_LWIN, false), press(k, false), press(k, true), press(VK_LWIN, true)], size_of::<INPUT>() as i32);
     }
 }
 /// Is something held down that would turn Ctrl+V into something else, or Enter, which would repeat?
