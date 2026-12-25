@@ -62,8 +62,9 @@ pub enum Msg {
     /// The threads of T3 Code, if they could be read.
     Agents(Option<Vec<Agent>>),
     /// A small picture of the desktop, its colour, and blurred ones for glass, by screen.
-    /// The main screen's in small, its colour, what the glass of each screen shows, and the mere colours of each.
-    Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>, Vec<(isize, Pixels)>),
+    Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
+    /// What is behind the bar of a screen: from, to, colour.
+    Floor(isize, Vec<(i32, i32, Color)>),
     Wallpapers(Vec<String>),
     ChosenIcon(String, String),
     /// Colour under the pointer while picking; `true` when it was clicked.
@@ -453,31 +454,34 @@ fn codex() -> Option<Plan> {
     })
 }
 
-/// `screens`: id, x, y, width, height. `glass`: whether they need a blurred picture too.
-pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32)>, glass: bool) {
+/// `screens`: the ones that need a blurred picture, as id, x, y, width, height.
+pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32)>) {
     let link = link.clone();
     thread("wallpaper", move || {
         let small = os::wallpaper::pixels(&os::wallpaper::current(main.0, main.1), 320, 180);
         let accent = smooth_core::color::accent(&small.rgba());
-        // Each screen may have a picture of its own.
-        let soft = screens
-            .iter()
-            .map(|&(id, x, y, w, h)| {
-                let mut p = os::wallpaper::pixels(&os::wallpaper::current(x + w / 2, y + h / 2), 160, 90);
-                p.blur(12);
-                (id, p)
-            })
-            .collect();
         let blurred = screens
             .into_iter()
-            .filter(|_| glass)
             .map(|(id, x, y, w, h)| {
                 let mut p = os::wallpaper::pixels(&os::wallpaper::current(x + w / 2, y + h / 2), (w / 8).max(1) as u32, (h / 8).max(1) as u32);
                 p.blur(9);
                 (id, p)
             })
             .collect();
-        link.send(Msg::Wallpaper(small, accent, blurred, soft));
+        link.send(Msg::Wallpaper(small, accent, blurred));
+    });
+}
+
+/// Look at the windows right above the bar, or below it. `parts`: from, to; `y`: the row of pixels to go by.
+pub fn floor(link: &Link, screen: isize, y: i32, parts: Vec<(i32, i32)>) {
+    let link = link.clone();
+    thread("floor", move || {
+        let mut out = vec![];
+        for (l, r) in parts {
+            let Some(row) = os::image::row(l, y, r - l) else { return };
+            out.extend(smooth_core::floor::surfaces(&row).into_iter().map(|(a, b, [r, g, b8])| (l + a as i32, l + b as i32, smooth_core::color::rgb((r as u32) << 16 | (g as u32) << 8 | b8 as u32))));
+        }
+        link.send(Msg::Floor(screen, out));
     });
 }
 

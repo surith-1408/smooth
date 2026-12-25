@@ -178,6 +178,13 @@ reaches it), whether the pointer called it back, whether something of it is open
 - To notice windows that come close, Smooth listens to the end of every move, and to changes of place only from the thread of the window in
   front: listened to globally, they are reported for everything that moves, the pointer included. A look every two seconds catches the rest.
 
+## Behind the bar
+
+The strip kept for the bar shows the desktop, which under a maximised window is a foreign band. So where windows come up to it, it gets
+their colours: `wins::meets` says which do, `core::floor::along` who is in front, and `core::floor::surfaces` makes plain surfaces of one row
+of screen pixels, taken where the shadows of the islands no longer reach. It is looked at after changes, and every two seconds while a
+window is there. With a panel open nothing is read, as that would be in the picture.
+
 ## Moving windows
 
 A preview dragged out of the bar becomes a card of its own (`Overlay::haul`). It follows the pointer without a spring, on every

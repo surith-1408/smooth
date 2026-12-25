@@ -61,6 +61,8 @@ pub enum Tick {
     Haul,
     /// Look at a window again that was moved.
     Settle,
+    /// Look at what is above the bar.
+    Floor,
     /// Icons of what is being started hop again.
     Hop,
     Switcher,
@@ -144,6 +146,9 @@ pub struct Run {
     pub screens: u32,
 }
 
+/// In the settings, in place of a colour: the one of Windows.
+pub const WINDOWS: &str = "windows";
+
 pub struct App {
     pub gfx: Rc<Gfx>,
     pub st: State,
@@ -164,8 +169,8 @@ pub struct App {
     /// A window that was just given half of a screen.
     pub settling: Option<(isize, wins::Landing)>,
     walls: HashMap<isize, Rc<Bitmap>>,
-    /// The colours of the wallpaper of each screen.
-    hazes: HashMap<isize, Rc<Bitmap>>,
+    /// How often to look soon again at what is above the bar: things are still moving.
+    floor_soon: u8,
     /// How full each limit was at the last look: account, limit, length.
     used_up: HashMap<(String, String, i64), f32>,
     /// When T3 Code last wrote something.
@@ -279,7 +284,7 @@ impl App {
             unsaved: Unsaved::default(),
             lister: wins::Lister::default(),
             walls: HashMap::new(),
-            hazes: HashMap::new(),
+            floor_soon: 0,
             used_up: HashMap::new(),
             agents_at: None,
             hover: None,
@@ -573,6 +578,7 @@ impl App {
                 }
             }
             Tick::Haul => self.haul(),
+            Tick::Floor => self.floor(),
             Tick::Settle => {
                 if let Some((h, l)) = self.settling.take() {
                     wins::settle(h, &l);
@@ -715,7 +721,7 @@ impl App {
                     self.wallpaper();
                 }
                 let look = util::system_look();
-                if look != self.st.look {
+                if look != self.st.look || self.st.cfg.look.accent == WINDOWS {
                     self.st.look = look;
                     self.look();
                     self.restyle();
@@ -1061,8 +1067,15 @@ impl App {
                     self.agents(now);
                 }
             }
-            Msg::Wallpaper(small, accent, blurred, soft) => {
-                self.hazes = soft.into_iter().map(|(id, p)| (id, Bitmap::new(p.w, p.h, p.bgra))).collect();
+            Msg::Floor(id, parts) => {
+                // What it was made for may be gone by now.
+                if !self.floor_parts(id).is_empty() {
+                    if let Some(s) = self.screens.iter_mut().find(|s| s.m.id == id) {
+                        let _ = s.floor(&self.st, self.motion, &parts);
+                    }
+                }
+            }
+            Msg::Wallpaper(small, accent, blurred) => {
                 st.wallpaper = Some(Bitmap::new(small.w, small.h, small.bgra));
                 self.walls = blurred.into_iter().map(|(id, p)| (id, Bitmap::new(p.w, p.h, p.bgra))).collect();
                 let accent = accent.unwrap_or(smooth_core::color::rgb(0x7aa2f7));
@@ -1071,8 +1084,6 @@ impl App {
                     st.accent = accent;
                     self.look();
                     self.restyle();
-                } else {
-                    self.blend();
                 }
                 self.dirty |= topic::WALL;
             }
@@ -1102,7 +1113,8 @@ impl App {
             Theme::Light => false,
             Theme::Auto => sys.dark,
         };
-        let accent = Color::parse(&cfg.look.accent).unwrap_or(self.st.accent);
+        let own = if cfg.look.accent == WINDOWS { util::windows_accent().map(smooth_core::color::rgb) } else { Color::parse(&cfg.look.accent) };
+        let accent = own.unwrap_or(self.st.accent);
         self.motion = Motion {
             style: if cfg.look.style == MotionStyle::Calm { Style::Calm } else { Style::Springy },
             speed: match cfg.look.speed {
@@ -1128,20 +1140,54 @@ impl App {
             let wall = self.walls.get(&s.m.id).filter(|_| use_wall);
             let _ = s.restyle(&self.st, self.motion, solid, wall);
         }
-        self.blend();
         self.dirty = topic::ALL;
     }
-    /// The colours of the wallpaper behind the bar.
-    fn blend(&mut self) {
-        let on = self.st.cfg.look.blend && !self.solid();
-        for s in &mut self.screens {
-            let _ = s.blend(&self.st, self.hazes.get(&s.m.id).filter(|_| on));
+    /// Something has changed above the bar. It may take a moment to get to its place, so look more than once.
+    fn look_at_floor(&mut self) {
+        self.floor_soon = 2;
+        self.after(Tick::Floor, 90);
+    }
+    /// Where windows come up to the bar of a screen, while there is a strip kept for it.
+    fn floor_parts(&self, id: isize) -> Vec<(i32, i32)> {
+        let c = &self.st.cfg;
+        let on = c.look.blend && c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
+        let Some(s) = self.screen(id).filter(|s| on && s.side == Side::Here) else { return vec![] };
+        let at = s.strip_at(&self.st);
+        let there: Vec<_> = self.st.wins.iter().filter(|w| !w.minimized).filter_map(|w| wins::meets(w.hwnd, id, at, c.bar.edge == Edge::Bottom)).collect();
+        smooth_core::floor::along(&there, (at.0, at.2)).into_iter().map(|p| (p.1, p.2)).collect()
+    }
+    fn floor(&mut self) {
+        let busy = self.shown.panel.is_some() || self.shown.menu.is_some() || self.shown.tip.is_some() || self.shown.cargo.is_some();
+        let mut any = false;
+        for n in 0..self.screens.len() {
+            let id = self.screens[n].m.id;
+            let parts = self.floor_parts(id);
+            if parts.is_empty() {
+                let _ = self.screens[n].floor(&self.st, self.motion, &[]);
+                continue;
+            }
+            any = true;
+            // Whatever is open above the bar would be taken for the window.
+            if !busy {
+                let s = &self.screens[n];
+                let (_, top, _, bottom) = s.strip_at(&self.st);
+                // Clear of the shadows of the islands.
+                let off = (14.0 * s.scale) as i32;
+                jobs::floor(&self.link, id, if self.st.cfg.bar.edge == Edge::Bottom { top - off } else { bottom + off }, parts);
+            }
+        }
+        // A window may change its colours by itself, another page for example.
+        if self.floor_soon > 0 {
+            self.floor_soon -= 1;
+            self.after(Tick::Floor, 320);
+        } else if any && self.visible && !self.game {
+            self.after(Tick::Floor, 2000);
         }
     }
     pub fn wallpaper(&self) {
-        let v = self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect();
+        let v = if self.wallpaper_glass() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
         let main = self.screens.first().map_or((0, 0), |s| (s.m.x + s.m.w / 2, s.m.y + s.m.h / 2));
-        jobs::wallpaper(&self.link, main, v, self.wallpaper_glass());
+        jobs::wallpaper(&self.link, main, v);
     }
 
     fn monitors(&self) -> Vec<util::Monitor> {
@@ -1238,7 +1284,7 @@ impl App {
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {
         let c = &self.st.cfg;
-        wins::FOLLOW.store(c.bar.hide == Hide::Covered, Relaxed);
+        wins::FOLLOW.store(c.bar.hide == Hide::Covered || c.look.blend, Relaxed);
         let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
         for s in &mut self.screens {
             s.reserve(&self.st, on);
@@ -1373,6 +1419,7 @@ impl App {
         }
         self.covered = covered;
         self.aside();
+        self.look_at_floor();
     }
     /// Show as much of the bar on each screen as is wanted there.
     pub fn aside(&mut self) {
@@ -1965,7 +2012,7 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.bar.reserve_space, c.bar.hide)
+            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.bar.reserve_space, c.bar.hide, c.look.blend)
         };
         if g(&was) != g(&now) {
             self.take_over();

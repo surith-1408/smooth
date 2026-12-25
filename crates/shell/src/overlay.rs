@@ -6,9 +6,10 @@ use crate::surface::{px, Cx, Place, Surface};
 use crate::ui::{Ctx, Spot};
 use crate::views;
 use crate::win;
-use smooth_compose::parts::{Frame, Haze, Lens};
+use smooth_compose::parts::{Floor, Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
+use smooth_core::color::Color;
 use smooth_core::config::{Edge, Island};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
@@ -123,9 +124,6 @@ pub struct Shown {
     pub cargo: Option<Cargo>,
 }
 
-/// How far the colours behind the bar reach over the edge of what is above it.
-const HAZE: f32 = 26.0;
-
 /// The layers of a screen, from the top.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Slot {
@@ -146,8 +144,10 @@ pub struct Overlay {
     /// The islands, and what opens above them.
     bars: ContainerVisual,
     root: ContainerVisual,
-    /// The colours of the wallpaper behind the islands.
-    haze: Option<Haze>,
+    /// The colours of the windows above the bar, behind the islands, and what they were before.
+    floor: Option<Floor>,
+    floor_was: Option<Floor>,
+    floor_is: Vec<(i32, i32, Color)>,
     panels: ContainerVisual,
     touch: Touch,
     style: GlassStyle,
@@ -215,7 +215,9 @@ impl Overlay {
             _target: target,
             bars,
             root,
-            haze: None,
+            floor: None,
+            floor_was: None,
+            floor_is: vec![],
             panels,
             touch,
             style: GlassStyle::new(gfx, Backdrop::Solid, scale, Self::shadow(st))?,
@@ -282,19 +284,40 @@ impl Overlay {
         Ok(())
     }
 
-    /// Let the edge of the screen take on the colours of the wallpaper, or leave it alone.
-    pub fn blend(&mut self, st: &State, colours: Option<&Rc<Bitmap>>) -> Result<()> {
-        if let Some(h) = self.haze.take() {
-            self.root.Children()?.Remove(&h.visual)?;
+    /// The strip kept free for the bar, on the desktop: `left, top, right, bottom`.
+    pub fn strip_at(&self, st: &State) -> (i32, i32, i32, i32) {
+        let (m, h) = (&self.m, (layout::STRIP * self.scale).round() as i32);
+        match st.cfg.bar.edge {
+            Edge::Bottom => (m.x, m.y + m.h - h, m.x + m.w, m.y + m.h),
+            Edge::Top => (m.x, m.y, m.x + m.w, m.y + h),
         }
-        let Some(b) = colours else { return Ok(()) };
-        let (w, high) = (self.m.w as f32, ((layout::STRIP + HAZE) * self.scale).round());
-        let bottom = st.cfg.bar.edge == Edge::Bottom;
-        let h = Haze::new(&self.gfx, b, [st.pal.solid.alpha(0.3), st.pal.accent.alpha(0.12)], (w, high), bottom)?;
-        h.place(0.0, if bottom { self.m.h as f32 - high } else { 0.0 })?;
-        h.show(self.side == Side::Here, Duration::ZERO)?;
-        self.root.Children()?.InsertAtBottom(&h.visual)?;
-        self.haze = Some(h);
+    }
+    /// Lay these colours under the bar: from, to, on the desktop. Nothing where no window reaches it.
+    pub fn floor(&mut self, st: &State, motion: Motion, parts: &[(i32, i32, Color)]) -> Result<()> {
+        let near = |a: Color, b: Color| (a.r - b.r).abs().max((a.g - b.g).abs()).max((a.b - b.b).abs()) < 0.012;
+        if self.floor_is.len() == parts.len() && self.floor_is.iter().zip(parts).all(|(a, b)| (a.0, a.1) == (b.0, b.1) && near(a.2, b.2)) {
+            return Ok(());
+        }
+        let kids = self.root.Children()?;
+        // The one before the last has faded by now.
+        if let Some(f) = self.floor_was.take() {
+            kids.Remove(&f.visual)?;
+        }
+        let (_, top, _, bottom) = self.strip_at(st);
+        let time = motion.popover();
+        if let Some(f) = self.floor.take() {
+            f.show(false, time)?;
+            self.floor_was = Some(f);
+        }
+        self.floor_is = parts.to_vec();
+        if !parts.is_empty() {
+            let v: Vec<_> = parts.iter().map(|p| (rect((p.0 - self.m.x) as f32, (top - self.m.y) as f32, (p.1 - p.0) as f32, (bottom - top) as f32), p.2)).collect();
+            let f = Floor::new(&self.gfx, &v)?;
+            // Below the one that fades, so nothing shines through in between.
+            kids.InsertAtBottom(&f.visual)?;
+            f.show(self.side == Side::Here, if self.floor_was.is_some() { Duration::ZERO } else { time })?;
+            self.floor = Some(f);
+        }
         Ok(())
     }
 
@@ -703,7 +726,7 @@ impl Overlay {
             self.alone = alone;
         }
         let time = self.carry(st, motion, from, |i| Some(side.shows(i)).filter(|on| *on != was.shows(i)));
-        if let Some(h) = &self.haze {
+        if let Some(h) = &self.floor {
             let _ = h.show(side == Side::Here, motion.popover());
         }
         if side == Side::Gone {

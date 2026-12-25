@@ -144,6 +144,11 @@ pub struct SystemLook {
     pub h24: bool,
     pub polish: bool,
 }
+/// The accent colour chosen in Windows, as `0xRRGGBB`.
+pub fn windows_accent() -> Option<u32> {
+    let v = reg_u32(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\DWM", "AccentColor")?;
+    Some((v & 255) << 16 | v & 0xff00 | v >> 16 & 255)
+}
 pub fn system_look() -> SystemLook {
     const P: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
     unsafe {

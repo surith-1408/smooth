@@ -154,7 +154,7 @@ pub struct Look {
     pub speed: MotionSpeed,
     pub marquee: bool,
     pub album_colour: bool,
-    /// The colours of the wallpaper behind the bar.
+    /// The colours of windows go on behind the bar.
     pub blend: bool,
 }
 

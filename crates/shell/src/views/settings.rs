@@ -211,7 +211,7 @@ fn rows(l: &mut List, p: Page) {
                 let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
                 l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
             }
-            l.toggle(tr("Blend in with the wallpaper"), tr("Its colours fade in behind the bar"), cfg.look.blend, |c| c.look.blend ^= true);
+            l.toggle(tr("Continue windows behind the bar"), tr("Where a window reaches the bar, its colour goes on to the edge"), cfg.look.blend, |c| c.look.blend ^= true);
             accent(l);
             l.field(tr("Typeface"), tr("Name of an installed font; empty for the system one"), Field::Font, "Segoe UI");
             l.section(tr("Motion"));
@@ -451,23 +451,31 @@ const EXAMPLE: &str = r#"{"name": "Budget", "windows": [{"label": "Tokens", "use
 fn accent(l: &mut List) {
     let st = l.ui.st;
     let cur = st.cfg.look.accent.clone();
-    let Some(q) = l.row(tr("Accent"), tr("Automatic follows the wallpaper"), 290.0) else { return };
+    let Some(q) = l.row(tr("Accent"), tr("Automatic follows the wallpaper, W follows Windows"), 321.0) else { return };
     let c = l.ui.c;
-    let choices = ["", "#7aa2f7", "#a78bfa", "#f472b6", "#fb7185", "#fb923c", "#facc15", "#4ade80", "#2dd4bf"];
+    let choices = ["", crate::app::WINDOWS, "#7aa2f7", "#a78bfa", "#f472b6", "#fb7185", "#fb923c", "#facc15", "#4ade80", "#2dd4bf"];
     let mut x = q.right();
     for hex in choices.iter().rev() {
         let r = rect(x - 28.0, q.cy() - 13.0, 26.0, 26.0);
         x -= 31.0;
-        let col = smooth_core::color::Color::parse(hex).unwrap_or(st.accent);
+        let of_windows = *hex == crate::app::WINDOWS;
+        let col = if of_windows { smooth_platform::util::windows_accent().map(smooth_core::color::rgb) } else { smooth_core::color::Color::parse(hex) }.unwrap_or(st.accent);
         l.ui.p.circle(r.cx(), r.cy(), 10.0, col);
-        if hex.is_empty() {
-            l.ui.center("A", r, 11.0, 600, smooth_core::color::rgb(0x101014));
+        if hex.is_empty() || of_windows {
+            let ink = if col.luminance() > 0.2 { smooth_core::color::rgb(0x101014) } else { smooth_core::color::Color::WHITE };
+            l.ui.center(if of_windows { "W" } else { "A" }, r, 11.0, 600, ink);
         }
         if *hex == cur {
             l.ui.p.ring(r.cx(), r.cy(), 12.6, 1.8, 1.0, c.text, c.text);
         }
         let v = hex.to_string();
-        let name = if hex.is_empty() { tr("Automatic") } else { hex };
+        let name = if hex.is_empty() {
+            tr("Automatic")
+        } else if of_windows {
+            "Windows"
+        } else {
+            hex
+        };
         l.ui.spot(r, name, 13.0, Act::Set(Rc::new(move |c| c.look.accent = v.clone()))).role = Role::Radio(*hex == cur);
     }
 }

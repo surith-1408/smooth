@@ -26,7 +26,9 @@ The first version of this fork. It has all of Smooth 0.4.1, what was added to th
 - The window switcher is wide rather than square, and each picture has the shape of its window.
 - The icon under the pointer stands out: those next to it hardly grow any more.
 - A click on the cover or the title of what is playing goes to the program that plays it.
-- The bar blends in with the wallpaper. If you would rather not have that, there is a switch under *Settings → Look*.
+- Windows go on behind the bar: where one reaches it, its colour continues to the edge of the screen, each half of a split screen with its
+  own. On the desktop there is nothing but the wallpaper. A switch is under *Settings → Look*.
+- The accent can follow the one of Windows: the W next to the colours.
 
 ## 0.4.1
 

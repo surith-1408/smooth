@@ -3,7 +3,6 @@
 use crate::gfx::{Gfx, Layer};
 use crate::glass::{fade, go, put, span, ui_color};
 use crate::painter::TextStyle;
-use crate::Bitmap;
 use smooth_motion::Spring;
 use smooth_shapes::color::Color;
 use smooth_shapes::{rect, Rect};
@@ -249,41 +248,23 @@ pub fn soft_edges(gfx: &Gfx, strip: &Layer, scroller: &Visual, y: f32, view: f32
     strip.visual.SetBrush(&b)
 }
 
-/// A soft band of colour along an edge of the screen, dense at the edge and nothing at its other side.
-pub struct Haze {
-    pub visual: SpriteVisual,
-    /// Owns the picture.
-    _picture: Layer,
+/// Plain colours side by side, behind the bar.
+pub struct Floor {
+    pub visual: ContainerVisual,
 }
-impl Haze {
-    /// `b`: a blurred picture, squeezed into the band. `over`: colours laid on it.
-    pub fn new(gfx: &Rc<Gfx>, b: &Bitmap, over: [Color; 2], size: (f32, f32), bottom: bool) -> Result<Haze> {
+impl Floor {
+    pub fn new(gfx: &Gfx, parts: &[(Rect, Color)]) -> Result<Floor> {
         let c = &gfx.compositor;
-        let picture = gfx.layer()?;
-        picture.paint(64.0, 36.0, 1.0, |p| {
-            p.image(b, p.area(), 0.0, 1.0);
-            for col in over {
-                p.fill(p.area(), 0.0, col);
-            }
-        })?;
-        picture.stretch()?;
-        let g = c.CreateLinearGradientBrush()?;
-        let (far, edge) = if bottom { (0.0, 1.0) } else { (1.0, 0.0) };
-        g.SetStartPoint(v2(0.0, far))?;
-        g.SetEndPoint(v2(0.0, edge))?;
-        for (at, a) in [(0.0, 0.0), (0.16, 0.14), (0.34, 0.5), (0.6, 0.82), (1.0, 0.94)] {
-            g.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(at, ui_color(Color::WHITE.alpha(a)))?)?;
+        let visual = c.CreateContainerVisual()?;
+        for (r, col) in parts {
+            let v = c.CreateSpriteVisual()?;
+            v.SetOffset(v3(r.x, r.y))?;
+            v.SetSize(v2(r.w, r.h))?;
+            v.SetBrush(&c.CreateColorBrushWithColor(ui_color(*col))?)?;
+            visual.Children()?.InsertAtTop(&v)?;
         }
-        let m = c.CreateMaskBrush()?;
-        m.SetSource(picture.brush())?;
-        m.SetMask(&g)?;
-        let visual = c.CreateSpriteVisual()?;
-        visual.SetSize(v2(size.0, size.1))?;
-        visual.SetBrush(&m)?;
-        Ok(Haze { visual, _picture: picture })
-    }
-    pub fn place(&self, x: f32, y: f32) -> Result<()> {
-        self.visual.SetOffset(v3(x, y))
+        visual.SetOpacity(0.0)?;
+        Ok(Floor { visual })
     }
     pub fn show(&self, on: bool, time: Duration) -> Result<()> {
         fade(&self.visual, None, on as u8 as f32, time, Duration::ZERO)

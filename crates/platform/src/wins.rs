@@ -446,6 +446,21 @@ pub fn reaches(h: isize, monitor: isize, (l, t, r, b): (i32, i32, i32, i32)) -> 
         q.left < r && q.right > l && q.top < b && q.bottom > t
     }
 }
+/// Left and right end of what is visible of a window, if it comes right up to this strip of a monitor.
+pub fn meets(h: isize, monitor: isize, (l, t, r, b): (i32, i32, i32, i32), bottom: bool) -> Option<(i32, i32)> {
+    unsafe {
+        let w = hwnd(h);
+        if IsIconic(w).as_bool() || IsZoomed(w).as_bool() && MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST).0 as isize != monitor {
+            return None;
+        }
+        let mut q = RECT::default();
+        DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32).ok()?;
+        // As good as there, and tall enough to be more than an edge.
+        const NEAR: i32 = 6;
+        let there = if bottom { q.bottom >= t - NEAR && q.top < t - 60 } else { q.top <= b + NEAR && q.bottom > b + 60 };
+        (there && q.left < r && q.right > l).then_some((q.left, q.right))
+    }
+}
 /// Windows itself says a full-screen game is running.
 pub fn game_running() -> bool {
     unsafe { SHQueryUserNotificationState().is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN) }
