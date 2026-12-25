@@ -66,7 +66,8 @@ pub struct Show {
     stops: Vec<f32>,
     halo: Option<(f32, CompositionNineGridBrush)>,
     reach: f32,
-    through: Option<f32>,
+    /// How much of it shows through the islands, and the picture of it.
+    picture: Option<(f32, CompositionSurfaceBrush)>,
     island: f32,
     /// They own the pictures.
     _layers: Vec<Layer>,
@@ -87,10 +88,32 @@ impl Show {
             v.SetSize(v2(p.at.w, p.at.h))?;
         }
         visual.SetOffset(v3(p.at.x, p.at.y))?;
-        visual.Children()?.InsertAtTop(&inner)?;
         inner.SetOpacity(0.0)?;
-        let mut s =
-            Show { visual, inner, props, gfx: gfx.clone(), at: p.at, stops: p.stops.to_vec(), halo: None, reach: (REACH * p.scale).round(), through: p.through, island: p.island, _layers: vec![] };
+        // To be seen in several places it is drawn once, and all of them show that picture.
+        let picture = match p.through {
+            None => {
+                visual.Children()?.InsertAtTop(&inner)?;
+                None
+            }
+            Some(k) => {
+                let whole = c.CreateContainerVisual()?;
+                whole.SetSize(v2(p.at.w, p.at.h))?;
+                whole.Children()?.InsertAtTop(&inner)?;
+                let s = c.CreateVisualSurface()?;
+                s.SetSourceVisual(&whole)?;
+                s.SetSourceSize(v2(p.at.w, p.at.h))?;
+                let b = c.CreateSurfaceBrushWithSurface(&s)?;
+                b.SetStretch(CompositionStretch::None)?;
+                b.SetHorizontalAlignmentRatio(0.0)?;
+                b.SetVerticalAlignmentRatio(0.0)?;
+                let v = c.CreateSpriteVisual()?;
+                v.SetSize(v2(p.at.w, p.at.h))?;
+                v.SetBrush(&b)?;
+                visual.Children()?.InsertAtTop(&v)?;
+                Some((k, b))
+            }
+        };
+        let mut s = Show { visual, inner, props, gfx: gfx.clone(), at: p.at, stops: p.stops.to_vec(), halo: None, reach: (REACH * p.scale).round(), picture, island: p.island, _layers: vec![] };
         if let Some(b) = &p.bars {
             s.bars(b, p.scale, p.hangs)?;
         }
@@ -237,8 +260,9 @@ impl Show {
         g.undress()?;
         let flat = format!("Clamp(({} - g.h) / {}, 0, 1)", self.island * 1.5, self.island * 0.4);
         let c = &self.gfx.compositor;
-        if let Some(k) = self.through {
-            let v = c.CreateRedirectVisualWithSourceVisual(&self.visual)?;
+        if let Some((k, b)) = &self.picture {
+            let v = c.CreateSpriteVisual()?;
+            v.SetBrush(b)?;
             v.SetOffset(v3(self.at.x, self.at.y))?;
             v.SetSize(v2(self.at.w, self.at.h))?;
             v.StartAnimation(h!("Opacity"), &g.expr(&HSTRING::from(format!("{k} * {flat}")))?)?;
