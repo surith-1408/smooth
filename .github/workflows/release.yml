@@ -2,21 +2,29 @@ name: release
 on:
   push:
     tags: ["v*"]
+  # The button in Actions: releases the version that is in Cargo.toml.
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
   release:
+    if: github.ref_type == 'tag' || github.ref == 'refs/heads/main'
     runs-on: windows-latest
     defaults:
       run:
         shell: bash
     env:
       GH_TOKEN: ${{ github.token }}
-      TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v4
+      - name: Which version it is
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then tag="$GITHUB_REF_NAME"; else tag="v$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1 | tr -d '\r')"; fi
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+      - name: It is not there yet
+        run: if gh release view "$TAG" > /dev/null 2>&1; then echo "$TAG has been released already. Raise the version first."; exit 1; fi
       - name: The tag, the program and the changelog agree
         run: |
           v="${TAG#v}"
@@ -29,4 +37,4 @@ jobs:
       - name: It says what it should
         run: test "$(target/release/smooth.exe --version | tr -d '\r')" = "Smooth ${TAG#v}"
       # Running copies look for a file of this name, and compare it with the sum GitHub keeps.
-      - run: gh release create "$TAG" target/release/smooth.exe --verify-tag --title "Smooth ${TAG#v}" --notes-file notes.md
+      - run: gh release create "$TAG" target/release/smooth.exe --target "$GITHUB_SHA" --title "Smooth ${TAG#v}" --notes-file notes.md
