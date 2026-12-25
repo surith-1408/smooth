@@ -32,6 +32,7 @@ Then push the branch and open a pull request against `main` **of this fork**.
 ## Make a release
 
 1. In the pull request, raise `version` in `Cargo.toml` and `Cargo.lock` and write a section `## x.y.z` in `CHANGELOG.md`.
-2. After the merge: `git tag vx.y.z` on `main` and `git push origin vx.y.z`. GitHub builds it and publishes `smooth.exe`.
+2. After the merge: *Actions → release → Run workflow*, with the branch `main`. GitHub builds it, sets the tag and publishes `smooth.exe`.
+   Pushing a tag does the same: `git tag vx.y.z` on `main` and `git push origin vx.y.z`.
 
 To go back, install an earlier version from the releases page.
