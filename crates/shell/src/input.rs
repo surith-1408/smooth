@@ -268,7 +268,7 @@ impl App {
             _ => None,
         };
         if self.soft {
-            let over_it = matches!(hit, Some((_, s, _)) if s == Slot::Pop || matches!(s, Slot::Bar(i) if self.shown.panel.as_ref().is_some_and(|p| crate::overlay::grows_from(&p.what) == Some(i))));
+            let over_it = matches!(hit, Some((_, s, _)) if s == Slot::Pop || matches!(s, Slot::Bar(i) if self.shown.panel.as_ref().is_some_and(|p| p.island() == Some(i))));
             match (&windows, self.panel()) {
                 (Some(a), Some(What::Windows(b))) if a == b => self.cancel(Tick::Unhover),
                 // From one app to the next without waiting.
@@ -319,7 +319,7 @@ impl App {
             if self.soft {
                 self.close(false);
             }
-            self.shown.tip = Some(Panel { what: What::Tip(t), monitor: mon, from: r });
+            self.shown.tip = Some(Panel { what: What::Tip(t), monitor: mon, from: r, on: None });
             self.dirty |= topic::VIEW;
         }
     }
@@ -795,7 +795,7 @@ impl App {
         let p = self.shown.menu.as_ref().or(self.shown.panel.as_ref())?;
         let n = self.screens.iter().position(|s| s.m.id == p.monitor)?;
         let slot = [Slot::Menu, Slot::Sheet, Slot::Pop].into_iter().find(|s| self.screens[n].surface(*s).is_some());
-        Some((n, slot.or_else(|| crate::overlay::grows_from(&p.what).map(Slot::Bar))?))
+        Some((n, slot.or_else(|| p.island().map(Slot::Bar))?))
     }
     /// Move the focus along the reading order.
     fn step(&mut self, by: isize) {
@@ -979,12 +979,18 @@ impl App {
                 self.st.sound.muted ^= true;
                 self.volume_shown();
             }
+            // Whatever is left of the last time must not count.
+            Key::SwitchStart => self.forget_switch(),
             Key::Switch(back) => {
                 if self.st.switch.is_empty() {
                     self.windows();
-                    self.switch_all = self.st.wins.iter().map(|w| w.hwnd).collect();
+                    let list: Vec<_> = self.st.wins.iter().map(|w| (w.hwnd, w.minimized)).collect();
+                    self.switch_all = smooth_core::tasks::by_use(&self.recent, &list);
                     self.st.switch = self.switch_all.clone();
-                    self.st.selected = 0;
+                    // From the desktop the first step leads to the first window, not to the one after it.
+                    let front = wins::root_owner(wins::foreground());
+                    let from_one = self.switch_all.first() == Some(&front) || self.screens.iter().any(|s| s.input == front);
+                    self.st.selected = if from_one || back { 0 } else { self.switch_all.len().saturating_sub(1) };
                     self.st.drafts.remove(&Field::Filter);
                     // A quick press switches at once, without showing anything.
                     self.after(Tick::Switcher, 90);
@@ -994,7 +1000,7 @@ impl App {
             Key::SwitchKey(k) => self.switch_key(VIRTUAL_KEY(k)),
             Key::SwitchDone => {
                 let to = self.st.switch.get(self.st.selected).copied();
-                self.end_switch();
+                self.forget_switch();
                 if let Some(h) = to {
                     wins::activate(h);
                 }
@@ -1013,9 +1019,17 @@ impl App {
             self.open(What::Switcher, Some(self.here()), None);
         }
     }
-    pub fn end_switch(&mut self) {
-        self.cancel(Tick::Switcher);
+    /// End it while Alt is still down.
+    fn end_switch(&mut self) {
         keys::SWITCHING.store(false, Relaxed);
+        self.forget_switch();
+    }
+    fn go_there(&mut self) {
+        keys::SWITCHING.store(false, Relaxed);
+        self.key(keys::Key::SwitchDone);
+    }
+    fn forget_switch(&mut self) {
+        self.cancel(Tick::Switcher);
         self.st.switch.clear();
         self.switch_all.clear();
         if self.panel() == Some(&What::Switcher) {
@@ -1039,12 +1053,12 @@ impl App {
                 }
                 return;
             }
-            VK_RETURN => return self.key(keys::Key::SwitchDone),
+            VK_RETURN => return self.go_there(),
             VIRTUAL_KEY(0x31..=0x39) if !filter => {
                 let i = (k.0 - VK_1.0) as usize;
                 if i < self.st.switch.len() {
                     self.st.selected = i;
-                    self.key(keys::Key::SwitchDone);
+                    self.go_there();
                 }
                 return;
             }
@@ -1153,7 +1167,7 @@ impl App {
         let Some(s) = self.screens.iter().find(|s| s.m.id == id) else { return };
         let (ux, uy) = s.point(x - s.m.x, y - s.m.y);
         let side = if ux + 180.0 > s.ctx.w { -90.0 } else { 90.0 };
-        self.shown.picker = Some(Panel { what: What::Tip(text), monitor: id, from: rect(ux + side - 20.0, uy + 10.0, 40.0, 20.0) });
+        self.shown.picker = Some(Panel { what: What::Tip(text), monitor: id, from: rect(ux + side - 20.0, uy + 10.0, 40.0, 20.0), on: None });
         self.dirty |= topic::VIEW;
     }
 }

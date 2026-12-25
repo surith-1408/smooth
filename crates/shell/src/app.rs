@@ -147,6 +147,8 @@ pub struct App {
     timers: Vec<(Tick, Instant)>,
     pub unsaved: Unsaved,
     lister: wins::Lister,
+    /// Windows in the order they were used, the last one first.
+    pub recent: Vec<isize>,
     walls: HashMap<isize, Rc<Bitmap>>,
     /// How full each limit was at the last look: account, limit, length.
     used_up: HashMap<(String, String, i64), f32>,
@@ -271,6 +273,7 @@ impl App {
             soft: false,
             before: 0,
             passing: None,
+            recent: vec![],
             active: false,
             covered: vec![],
             reached: vec![],
@@ -806,6 +809,9 @@ impl App {
         if self.screens.iter().any(|s| s.input == h) || h == 0 {
             return;
         }
+        self.recent.retain(|r| *r != h);
+        self.recent.insert(0, h);
+        self.recent.truncate(64);
         if self.st.active != h {
             self.screen_time();
             self.st.active = h;
@@ -1016,6 +1022,9 @@ impl App {
                 }
             }
             Msg::Wallpaper(small, accent, blurred) => {
+                let mut soft = small.clone();
+                soft.blur(24);
+                st.haze = Some(Bitmap::new(soft.w, soft.h, soft.bgra));
                 st.wallpaper = Some(Bitmap::new(small.w, small.h, small.bgra));
                 self.walls = blurred.into_iter().map(|(id, p)| (id, Bitmap::new(p.w, p.h, p.bgra))).collect();
                 let accent = accent.unwrap_or(smooth_core::color::rgb(0x7aa2f7));
@@ -1024,6 +1033,8 @@ impl App {
                     st.accent = accent;
                     self.look();
                     self.restyle();
+                } else {
+                    self.blend();
                 }
                 self.dirty |= topic::WALL;
             }
@@ -1075,7 +1086,15 @@ impl App {
             let wall = self.walls.get(&s.m.id).filter(|_| self.st.cfg.look.glass == Glass::Wallpaper);
             let _ = s.restyle(&self.st, self.motion, solid, wall);
         }
+        self.blend();
         self.dirty = topic::ALL;
+    }
+    /// The colours of the wallpaper behind the bar.
+    fn blend(&mut self) {
+        let on = self.st.cfg.look.blend && !self.solid();
+        for s in &mut self.screens {
+            let _ = s.blend(&self.st, on);
+        }
     }
     pub fn wallpaper(&self) {
         let v = if self.st.cfg.look.glass == Glass::Wallpaper { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
@@ -1427,6 +1446,11 @@ impl App {
 
     /// Open a panel. `from`: what it belongs to; found out when not given.
     pub fn open(&mut self, what: What, monitor: Option<isize>, from: Option<Rect>) {
+        let on = self.shown.panel.as_ref().filter(|p| p.what == what).and_then(|p| p.on);
+        self.open_on(what, monitor, from, on)
+    }
+    /// The same, with the island it was called from when that is not its usual one.
+    pub fn open_on(&mut self, what: What, monitor: Option<isize>, from: Option<Rect>, on: Option<Island>) {
         self.close_menu();
         self.cancel(Tick::Unhover);
         // A screen that has just lost its bar cannot show anything.
@@ -1442,11 +1466,12 @@ impl App {
         };
         let from = from.or_else(|| {
             let s = self.screen(monitor)?;
-            s.island(island).or_else(|| s.island(Island::Pill))
+            let start = || s.island(Island::Apps).map(crate::views::bar::start_button);
+            (what == What::Start).then(start).flatten().or_else(|| s.island(island)).or_else(|| s.island(Island::Pill))
         });
         let fresh = self.panel() != Some(&what);
         let was = std::mem::take(&mut self.soft);
-        self.shown.panel = Some(Panel { what: what.clone(), monitor, from: from.unwrap_or(rect(0.0, 0.0, 0.0, 0.0)) });
+        self.shown.panel = Some(Panel { what: what.clone(), monitor, from: from.unwrap_or(rect(0.0, 0.0, 0.0, 0.0)), on });
         self.passing = None;
         self.shown.tip = None;
         self.st.monitor = monitor;
@@ -1470,7 +1495,7 @@ impl App {
     }
     /// Open by pointing: no keyboard, and it leaves with the pointer.
     pub fn open_soft(&mut self, what: What, monitor: isize, from: Rect) {
-        self.shown.panel = Some(Panel { what, monitor, from });
+        self.shown.panel = Some(Panel { what, monitor, from, on: None });
         self.shown.tip = None;
         self.soft = true;
         self.dirty |= topic::VIEW;
@@ -1567,7 +1592,7 @@ impl App {
         self.shown.tip = None;
         self.cancel(Tick::Tip);
         self.focus = None;
-        self.shown.menu = Some(Panel { what, monitor, from: rect(x, y, 0.0, 0.0) });
+        self.shown.menu = Some(Panel { what, monitor, from: rect(x, y, 0.0, 0.0), on: None });
         self.dirty |= topic::VIEW;
         if !self.run.hands_off {
             if let Some(h) = self.screen(monitor).map(|s| s.input) {

@@ -1,10 +1,11 @@
 //! Doing what was asked for.
 use crate::app::{App, Tick};
 use crate::jobs;
-use crate::overlay::{grows_from, Slot};
+use crate::overlay::{moves, Slot};
 use crate::state::*;
 use crate::surface::{Poke, STEP};
 use crate::views::topic;
+use smooth_core::config::Island;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
@@ -25,6 +26,16 @@ pub struct At {
 }
 
 impl App {
+    /// The island a panel belongs to when something in `slot` opens it, unless that is its usual one.
+    fn seat(&self, w: &What, slot: Slot) -> Option<Island> {
+        match slot {
+            _ if !moves(w) => None,
+            Slot::Bar(Island::Status) => Some(Island::Status),
+            // The keyboard, in a panel that is open already.
+            Slot::Pop => self.shown.panel.as_ref().and_then(|p| p.on),
+            _ => None,
+        }
+    }
     pub fn act(&mut self, a: Act, at: At) {
         // A menu is gone once something was chosen from it.
         if at.slot == Slot::Menu {
@@ -34,7 +45,7 @@ impl App {
             Act::None | Act::Slide(_) => {}
             Act::Open(What::Menu(m)) => {
                 // A menu of the bar has nothing to do with the panel that is open next to it.
-                if matches!(at.slot, Slot::Bar(i) if self.panel().is_some_and(|p| grows_from(p) != Some(i))) {
+                if matches!(at.slot, Slot::Bar(i) if self.shown.panel.as_ref().is_some_and(|p| p.island() != Some(i))) {
                     self.close(false);
                 }
                 self.open_menu(What::Menu(m), at.monitor, at.x, at.y)
@@ -42,15 +53,18 @@ impl App {
             // It must not take the keyboard from whatever the screenshot is for.
             Act::Open(What::Shot) => self.open_soft(What::Shot, at.monitor, at.from),
             Act::Open(w) => {
-                let from = matches!(w, What::Windows(_)).then_some(at.from);
-                self.open(w, Some(at.monitor), from)
+                let from = matches!(w, What::Windows(_) | What::Start).then_some(at.from);
+                let on = self.seat(&w, at.slot);
+                self.open_on(w, Some(at.monitor), from, on)
             }
             Act::Toggle(w) => {
-                if self.is_open(&w, at.monitor) && !self.soft {
+                let on = self.seat(&w, at.slot);
+                let here = self.shown.panel.as_ref().is_some_and(|p| p.on == on);
+                if self.is_open(&w, at.monitor) && here && !self.soft {
                     self.close(true)
                 } else {
-                    let from = matches!(w, What::Widget(smooth_core::config::Island::Apps)).then_some(at.from);
-                    self.open(w, Some(at.monitor), from)
+                    let from = matches!(w, What::Start | What::Widget(Island::Apps)).then_some(at.from);
+                    self.open_on(w, Some(at.monitor), from, on)
                 }
             }
             Act::Close => self.close(true),

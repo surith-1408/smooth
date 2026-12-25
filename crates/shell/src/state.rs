@@ -392,6 +392,8 @@ pub struct State {
     pub github: Vec<(Date, u8, u32)>,
     pub update: Update,
     pub wallpaper: Option<Rc<Bitmap>>,
+    /// The same, blurred until only its colours are left.
+    pub haze: Option<Rc<Bitmap>>,
     pub wallpapers: Vec<String>,
     pub recent: Vec<(String, String)>,
     pub timer: Option<Timer>,
@@ -473,6 +475,7 @@ impl State {
             github: vec![],
             update: Update::default(),
             wallpaper: None,
+            haze: None,
             wallpapers: vec![],
             recent: vec![],
             timer: None,

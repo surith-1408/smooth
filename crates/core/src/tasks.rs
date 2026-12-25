@@ -118,6 +118,14 @@ pub fn own_shortcut<'a>(aumid: &str, shortcuts: &'a [Shortcut], apps: &[(&str, &
     (s.program.is_empty() && !s.file.is_empty() && !apps.iter().any(|a| a.0.eq_ignore_ascii_case(aumid))).then_some(&s.file)
 }
 
+/// The order for switching windows: the one used last comes first, whatever lies on top of what. Minimised ones
+/// follow after all others. `windows`: from front to back, and whether each is minimised.
+pub fn by_use(recent: &[isize], windows: &[(isize, bool)]) -> Vec<isize> {
+    let mut v = windows.to_vec();
+    v.sort_by_key(|(h, small)| (*small, recent.iter().position(|r| r == h).unwrap_or(usize::MAX)));
+    v.into_iter().map(|w| w.0).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,6 +134,16 @@ mod tests {
     }
     fn ids(t: &[Task]) -> String {
         t.iter().map(|t| t.id.as_str()).collect()
+    }
+    #[test]
+    fn the_window_before_comes_second() {
+        // 9 stays on top of everything, but nobody has used it for a while.
+        let w = [(9, false), (1, false), (2, false), (3, true), (4, false)];
+        assert_eq!(by_use(&[1, 2, 9], &w), [1, 2, 9, 4, 3]);
+        assert_eq!(by_use(&[1, 3, 2], &w), [1, 2, 9, 4, 3], "minimised ones last");
+        assert_eq!(by_use(&[], &w), [9, 1, 2, 4, 3], "as they lie when nothing is known");
+        assert_eq!(by_use(&[7, 2], &w[1..3]), [2, 1], "some are closed by now");
+        assert!(by_use(&[1], &[]).is_empty());
     }
     #[test]
     fn pins_first_then_open_ones() {

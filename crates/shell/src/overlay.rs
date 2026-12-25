@@ -6,7 +6,7 @@ use crate::surface::{px, Cx, Place, Surface};
 use crate::ui::{Ctx, Spot};
 use crate::views;
 use crate::win;
-use smooth_compose::parts::{Frame, Lens};
+use smooth_compose::parts::{Frame, Haze, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
 use smooth_core::config::{Edge, Island};
@@ -29,6 +29,19 @@ pub struct Panel {
     pub monitor: isize,
     /// What it belongs to: an island, a button, the point of a click.
     pub from: Rect,
+    /// The island it was called from, when that is not the one it usually grows out of.
+    pub on: Option<Island>,
+}
+impl Panel {
+    /// The island that has turned into it, if one has.
+    pub fn island(&self) -> Option<Island> {
+        self.on.filter(|_| moves(&self.what)).or(grows_from(&self.what))
+    }
+}
+
+/// Panels that open where they were called from.
+pub fn moves(w: &What) -> bool {
+    matches!(w, What::Home | What::Clips | What::Update)
 }
 
 /// A window taken from the bar by its picture, on its way to another place.
@@ -44,10 +57,10 @@ pub struct Cargo {
     pub to: Option<Landing>,
 }
 
-/// Which island a panel grows out of, if it does.
-pub fn grows_from(w: &What) -> Option<Island> {
+/// Which island a panel grows out of when nothing else is said, if it does.
+fn grows_from(w: &What) -> Option<Island> {
     match w {
-        What::Home | What::Start | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
+        What::Home | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
         What::Quick(_) => Some(Island::Status),
         _ => None,
     }
@@ -110,6 +123,9 @@ pub struct Shown {
     pub cargo: Option<Cargo>,
 }
 
+/// How far the colours behind the bar reach over the edge of what is above it.
+const HAZE: f32 = 26.0;
+
 /// The layers of a screen, from the top.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Slot {
@@ -129,6 +145,9 @@ pub struct Overlay {
     _target: DesktopWindowTarget,
     /// The islands, and what opens above them.
     bars: ContainerVisual,
+    root: ContainerVisual,
+    /// The colours of the wallpaper behind the islands.
+    haze: Option<Haze>,
     panels: ContainerVisual,
     touch: Touch,
     style: GlassStyle,
@@ -195,6 +214,8 @@ impl Overlay {
             gfx: gfx.clone(),
             _target: target,
             bars,
+            root,
+            haze: None,
             panels,
             touch,
             style: GlassStyle::new(gfx, Backdrop::Solid, scale, Self::shadow(st))?,
@@ -261,6 +282,22 @@ impl Overlay {
         Ok(())
     }
 
+    /// Let the edge of the screen take on the colours of the wallpaper, or leave it alone.
+    pub fn blend(&mut self, st: &State, on: bool) -> Result<()> {
+        if let Some(h) = self.haze.take() {
+            self.root.Children()?.Remove(&h.visual)?;
+        }
+        let Some(b) = st.haze.as_ref().filter(|_| on) else { return Ok(()) };
+        let (w, high) = (self.m.w as f32, ((layout::STRIP + HAZE) * self.scale).round());
+        let bottom = st.cfg.bar.edge == Edge::Bottom;
+        let h = Haze::new(&self.gfx, b, [st.pal.solid.alpha(0.3), st.pal.accent.alpha(0.12)], (w, high), bottom)?;
+        h.place(0.0, if bottom { self.m.h as f32 - high } else { 0.0 })?;
+        h.show(self.side == Side::Here, Duration::ZERO)?;
+        self.root.Children()?.InsertAtBottom(&h.visual)?;
+        self.haze = Some(h);
+        Ok(())
+    }
+
     /// Keep maximised windows off the bar.
     pub fn reserve(&mut self, st: &State, on: bool) {
         if !on {
@@ -287,7 +324,7 @@ impl Overlay {
         let sh = self.gfx.shared.clone();
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);
         let (panel, menu, tip) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.picker).or_else(|| mine(&shown.tip)));
-        let grown = panel.as_ref().and_then(|p| Some((grows_from(&p.what)?, views::size(st, &sh, self.ctx, &p.what))));
+        let grown = panel.as_ref().and_then(|p| Some((p.island()?, views::size(st, &sh, self.ctx, &p.what))));
         let mut places = layout::islands(st, &sh, &mut self.ctx, grown);
         if self.alone {
             if let Some(p) = places.iter_mut().find(|p| p.0 == Island::Pill) {
@@ -308,7 +345,7 @@ impl Overlay {
 
         let mut old = std::mem::take(&mut self.bar);
         for (i, r) in &places {
-            let what = panel.as_ref().map(|p| &p.what).filter(|w| grows_from(w) == Some(*i)).cloned().unwrap_or(What::Island(*i));
+            let what = panel.as_ref().filter(|p| p.island() == Some(*i)).map(|p| p.what.clone()).unwrap_or(What::Island(*i));
             match old.iter().position(|b| b.0 == *i) {
                 Some(k) => {
                     let (_, mut s) = old.remove(k);
@@ -361,7 +398,7 @@ impl Overlay {
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
 
         // What floats: at most one popover, one sheet, one menu, one tooltip.
-        let floating = |p: &Option<Panel>, sheet: bool| p.clone().filter(|p| grows_from(&p.what).is_none() && in_the_middle(&p.what) == sheet);
+        let floating = |p: &Option<Panel>, sheet: bool| p.clone().filter(|p| p.island().is_none() && in_the_middle(&p.what) == sheet);
         let apps = places.iter().find(|i| i.0 == Island::Apps && st.cfg.bar.magnify).map(|i| i.1);
         let rect_of = |p: &Panel| {
             let s = views::size(st, &sh, cx.ctx, &p.what);
@@ -666,6 +703,9 @@ impl Overlay {
             self.alone = alone;
         }
         let time = self.carry(st, motion, from, |i| Some(side.shows(i)).filter(|on| *on != was.shows(i)));
+        if let Some(h) = &self.haze {
+            let _ = h.show(side == Side::Here, motion.popover());
+        }
         if side == Side::Gone {
             // Gone from the screen altogether, so the system can hand it to the video or the game.
             self.hide_at = Some(Instant::now() + time + Duration::from_millis(60));

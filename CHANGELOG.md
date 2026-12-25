@@ -3,6 +3,18 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## Unreleased
+
+### Fixed
+
+- Alt+Tab pressed twice in quick succession no longer ends up at the third window the next time.
+- Alt+Tab starts with the window used last, also when another one stays on top.
+
+### Better
+
+- A panel opens where you click: the clock opens Home above itself, and Start opens above its button.
+- The bar blends in with the wallpaper. If you would rather not have that, there is a switch under *Settings → Look*.
+
 ## 0.4.1
 
 ### Fixed
