@@ -49,8 +49,12 @@ const ISLAND_DRAG: f32 = 9.0;
 const TAKE_DRAG: f32 = 6.0;
 /// A click on a preview may be a hurried one.
 const WINDOW_DRAG: f32 = 14.0;
+const SWIPE_DRAG: f32 = 36.0;
 /// How far one notch of the wheel scrolls.
 const NOTCH: f32 = 92.0;
+
+/// How long the pointer rests on an island until its card comes, in milliseconds.
+const PEEK: u64 = 450;
 
 impl App {
     fn index(&self, win: isize) -> Option<usize> {
@@ -73,6 +77,7 @@ impl App {
             // Letting go ourselves also reports this, perhaps after the next press.
             Ev::Lost if !win::captured() => self.let_go(),
             Ev::Wheel(h, d, x, y) => self.wheel(h, d, x, y),
+            Ev::Swipe(h, d, x, y) => self.swipe(h, d, x, y),
             Ev::Key(k) => self.key_down(k),
             Ev::Char(c) => self.typed(c),
             _ => {}
@@ -94,7 +99,12 @@ impl App {
     }
     fn moved(&mut self, h: isize, x: i32, y: i32) {
         let Some(n) = self.index(h) else { return };
-        self.last = (self.screens[n].m.x + x, self.screens[n].m.y + y);
+        let pos = (self.screens[n].m.x + x, self.screens[n].m.y + y);
+        self.last = pos;
+        if self.switch_cursor.is_some() && pointer_moved(&mut self.switch_cursor, pos) && matches!(self.hover, Some((_, Slot::Sheet, _))) {
+            // Re-evaluate hover if a synthetic move already cached the spot under the still cursor.
+            self.hover = None;
+        }
         if matches!(self.grab, Grab::Window) {
             return self.haul();
         }
@@ -136,6 +146,30 @@ impl App {
                         self.feel(n, Slot::Bar(i), place, None);
                         self.grab = Grab::Island(i);
                         self.drag_island(n, i, x);
+                    }
+                    // Out of the switcher, with Alt still down or not. That ends the switching.
+                    (Slot::Sheet, None) if far > WINDOW_DRAG && self.panel() == Some(&What::Switcher) => {
+                        let (place, px, py) = (*place, *px, *py);
+                        let Some((Act::Window(win), r)) = self.screens[n].spot(Slot::Sheet, place).map(|(s, r)| (s.act.clone(), r)) else { return };
+                        self.feel(n, Slot::Sheet, place, None);
+                        self.end_switch();
+                        self.point(n, None);
+                        util::pressed(VK_ESCAPE);
+                        self.grab = Grab::Window;
+                        // The card has a size of its own, so it is held at the same part of it.
+                        let (w, h) = crate::views::widgets::PREVIEW;
+                        let grip = ((px - r.x) / r.w * w, (py - r.y) / r.h * h);
+                        self.shown.cargo = Some(Cargo { win, at: self.last, grip, home: Rect::default(), to: None });
+                        self.haul();
+                    }
+                    // The same with the mouse: take the music and pull it aside.
+                    (Slot::Bar(Island::Pill), None) if (x - px).abs() > SWIPE_DRAG && self.shown.panel.as_ref().is_none_or(|_| self.soft) && self.st.pill() == Pill::Media => {
+                        let (place, back) = (*place, x > *px);
+                        self.squeeze(n, Slot::Bar(Island::Pill), false);
+                        self.feel(n, Slot::Bar(Island::Pill), place, None);
+                        self.grab = Grab::None;
+                        win::capture(None);
+                        self.other_player(back);
                     }
                     (Slot::Pop, None) if far > WINDOW_DRAG && matches!(self.panel(), Some(What::Windows(_))) => {
                         let (place, px, py) = (*place, *px, *py);
@@ -201,9 +235,43 @@ impl App {
     fn drop_window(&mut self) {
         self.dirty |= topic::VIEW;
         let Some((win, to)) = self.shown.cargo.take().and_then(|c| Some((c.win, c.to?))) else { return };
+        if to.half && !self.run.hands_off && wins::arranges() && wins::prepare(win, &to) {
+            // Windows does it, so that it belongs to its own split screen.
+            wins::front(win);
+            self.snapping = Some((win, to, 0, Instant::now()));
+            self.later(Tick::Settle, 140);
+            return;
+        }
+        self.place(win, to);
+    }
+    /// See whether Windows has put the window on its side, and ask for it again or do it ourselves.
+    pub fn snap(&mut self) {
+        let Some((win, to, tries, since)) = self.snapping.take() else { return };
+        if !wins::exists(win) || wins::arranged(win, &to) {
+            return self.after(Tick::Windows, 50);
+        }
+        // From the other side it takes two steps. Windows that run as administrator do not hear us.
+        if tries >= 3 || since.elapsed() > Duration::from_secs(3) {
+            return self.place(win, to);
+        }
+        // Another key that is still down would make something else of it.
+        let ready = !keys::busy() && wins::root_owner(wins::foreground()) == wins::root_owner(win);
+        if ready {
+            keys::snap(to.left);
+        } else {
+            wins::front(win);
+        }
+        self.snapping = Some((win, to, tries + ready as u8, since));
+        self.later(Tick::Settle, if ready { 380 } else { 80 });
+    }
+    fn place(&mut self, win: isize, to: wins::Landing) {
         if wins::move_to(win, &to) {
             if !self.run.hands_off {
                 wins::front(win);
+            }
+            if to.half {
+                self.settling = Some((win, to));
+                self.later(Tick::Settle, 300);
             }
             self.after(Tick::Windows, 200);
         } else {
@@ -247,13 +315,6 @@ impl App {
         }
         let spot = hit.and_then(|(_, s, p)| self.screens[n].spot(s, p?)).map(|(s, _)| s.clone());
         win::text_cursor(spot.as_ref().is_some_and(|s| s.role == Role::Field));
-        // Pointing chooses in the switcher.
-        if let (Some(What::Switcher), Some(Act::Window(w))) = (self.panel(), spot.as_ref().map(|s| &s.act)) {
-            if let Some(i) = self.st.switch.iter().position(|x| x == w).filter(|i| *i != self.st.selected) {
-                self.st.selected = i;
-                self.dirty |= topic::VIEW;
-            }
-        }
         self.previews(hit, spot.map(|s| (s.act, s.tip)));
     }
 
@@ -267,24 +328,41 @@ impl App {
             Some((Act::App(id), _)) if matches!(hit, Some((_, Slot::Bar(_), _))) => self.st.tasks.iter().find(|t| t.id == *id).filter(|t| !t.windows.is_empty()).map(|t| t.id.clone()),
             _ => None,
         };
+        let peek = match (&spot, hit) {
+            (Some((act, _)), Some((_, Slot::Bar(i), _))) if self.st.cfg.bar.peek => crate::views::peek::of(&self.st, act, i),
+            _ => None,
+        };
+        // The same thing on the bar of another screen is another place.
+        let there = self.shown.panel.as_ref().is_some_and(|p| hit.is_some_and(|h| self.screen(p.monitor).is_some_and(|s| s.input == h.0)));
         if self.soft {
-            let over_it = matches!(hit, Some((_, s, _)) if s == Slot::Pop || matches!(s, Slot::Bar(i) if self.shown.panel.as_ref().is_some_and(|p| crate::overlay::grows_from(&p.what) == Some(i))));
+            let over_it = matches!(hit, Some((_, s, _)) if s == Slot::Pop || matches!(s, Slot::Bar(i) if self.shown.panel.as_ref().is_some_and(|p| p.island() == Some(i))));
             match (&windows, self.panel()) {
-                (Some(a), Some(What::Windows(b))) if a == b => self.cancel(Tick::Unhover),
+                (Some(a), Some(What::Windows(b))) if a == b && there => self.cancel(Tick::Unhover),
                 // From one app to the next without waiting.
                 (Some(_), Some(What::Windows(_))) => {
                     self.cancel(Tick::Unhover);
                     self.after(Tick::Tip, 60);
                 }
                 _ if over_it => self.cancel(Tick::Unhover),
+                (_, Some(What::Peek(p))) if peek == Some(*p) && there => self.cancel(Tick::Unhover),
+                // One card is out already, so the next one need not wait long.
+                (_, Some(What::Peek(_) | What::Windows(_))) if peek.is_some() || windows.is_some() => {
+                    self.cancel(Tick::Unhover);
+                    self.after(Tick::Tip, 120);
+                }
                 _ => self.after(Tick::Unhover, 260),
             }
-            if windows.is_none() && spot.as_ref().is_some_and(|s| s.1.is_some()) {
+            if windows.is_none() && peek.is_none() && spot.as_ref().is_some_and(|s| s.1.is_some()) {
                 self.after(Tick::Tip, rest);
             }
         } else if self.shown.panel.is_none() && matches!(spot, Some((Act::Open(What::Shot), _))) {
             // Long enough for a pointer that only passes by.
             self.after(Tick::Tip, 140);
+        } else if peek.is_some() {
+            // Only for a pointer that rests there. Whoever goes past or clicks does not want it.
+            if self.shown.panel.is_none() {
+                self.after(Tick::Tip, rest.max(PEEK));
+            }
         } else if windows.is_some() && self.shown.panel.is_none() || windows.is_none() && spot.is_some_and(|s| s.1.is_some()) {
             self.after(Tick::Tip, rest);
         }
@@ -294,6 +372,10 @@ impl App {
         if self.shown.tip.take().is_some() {
             self.dirty |= topic::VIEW;
         }
+    }
+    /// Whether the pointer holds something of ours.
+    pub fn dragging(&self) -> bool {
+        !matches!(self.grab, Grab::None)
     }
     /// The pointer has rested on something long enough.
     pub fn show_tip(&mut self) {
@@ -315,11 +397,19 @@ impl App {
         if matches!(s.act, Act::Open(What::Shot)) && self.shown.panel.is_none() {
             return self.open_soft(What::Shot, mon, r);
         }
+        if let (Slot::Bar(i), true) = (slot, self.st.cfg.bar.peek) {
+            if let Some(p) = crate::views::peek::of(&self.st, &s.act, i) {
+                if self.soft || self.shown.panel.is_none() {
+                    self.open_soft(What::Peek(p), mon, r);
+                }
+                return;
+            }
+        }
         if let Some(t) = s.tip.filter(|t| !t.is_empty()) {
             if self.soft {
                 self.close(false);
             }
-            self.shown.tip = Some(Panel { what: What::Tip(t), monitor: mon, from: r });
+            self.shown.tip = Some(Panel { what: What::Tip(t), monitor: mon, from: r, on: None });
             self.dirty |= topic::VIEW;
         }
     }
@@ -352,6 +442,10 @@ impl App {
             return;
         };
         let place = place.unwrap();
+        // A tray right-click hands focus over on release, after the click is confirmed.
+        if button != Button::Right || !matches!(spot.alt, Act::TrayMenu(_)) {
+            self.resume_tray_input(h);
+        }
         // Using a panel that opened by itself makes it stay, and gives it the keyboard.
         if self.soft && button == Button::Left && matches!(spot.act, Act::Field(_)) {
             self.keep_open(h);
@@ -526,6 +620,7 @@ impl App {
                     self.dirty |= topic::MEDIA;
                 }
             }
+            Slide::Swing => self.set(|c| c.look.music_swing = v),
             Slide::Tint => self.set(|c| c.look.tint = 0.3 + 0.65 * v),
         }
     }
@@ -601,6 +696,21 @@ impl App {
         self.hover = None;
         self.point(n, Some((x, y)));
         self.point_clip();
+    }
+    /// Sideways over the music: go to another app that plays something.
+    fn swipe(&mut self, h: isize, delta: i32, x: i32, y: i32) {
+        let Some(n) = self.index(h) else { return };
+        let (x, y) = self.screens[n].point(x, y);
+        let on = self.screens[n].hit(&self.st, x, y).and_then(|(s, _)| self.screens[n].surface(s)).map(|s| s.what.clone());
+        let music = matches!(on, Some(What::Home | What::Peek(Peek::Media))) || on == Some(What::Island(Island::Pill)) && self.st.pill() == Pill::Media;
+        if music && swiped(&mut self.swiped, delta, Instant::now()) {
+            self.other_player(delta < 0);
+        }
+    }
+    fn other_player(&mut self, back: bool) {
+        if self.st.track.as_ref().is_some_and(|t| t.sources > 1) {
+            let _ = self.to.media.send(smooth_platform::media::Cmd::Other(back));
+        }
     }
     /// Louder or quieter, and show how much.
     pub fn volume(&mut self, steps: i32) {
@@ -795,7 +905,7 @@ impl App {
         let p = self.shown.menu.as_ref().or(self.shown.panel.as_ref())?;
         let n = self.screens.iter().position(|s| s.m.id == p.monitor)?;
         let slot = [Slot::Menu, Slot::Sheet, Slot::Pop].into_iter().find(|s| self.screens[n].surface(*s).is_some());
-        Some((n, slot.or_else(|| crate::overlay::grows_from(&p.what).map(Slot::Bar))?))
+        Some((n, slot.or_else(|| p.island().map(Slot::Bar))?))
     }
     /// Move the focus along the reading order.
     fn step(&mut self, by: isize) {
@@ -979,12 +1089,19 @@ impl App {
                 self.st.sound.muted ^= true;
                 self.volume_shown();
             }
+            // Whatever is left of the last time must not count.
+            Key::SwitchStart => self.forget_switch(),
             Key::Switch(back) => {
                 if self.st.switch.is_empty() {
                     self.windows();
-                    self.switch_all = self.st.wins.iter().map(|w| w.hwnd).collect();
+                    let list: Vec<_> = self.st.wins.iter().map(|w| (w.hwnd, w.minimized)).collect();
+                    self.switch_all = smooth_core::tasks::by_use(&self.recent, &list);
                     self.st.switch = self.switch_all.clone();
-                    self.st.selected = 0;
+                    self.st.shapes = self.switch_all.iter().filter_map(|h| Some((*h, wins::shape(*h)?))).collect();
+                    // From the desktop the first step leads to the first window, not to the one after it.
+                    let front = wins::root_owner(wins::foreground());
+                    let from_one = self.switch_all.first() == Some(&front) || self.screens.iter().any(|s| s.input == front);
+                    self.st.selected = if from_one || back { 0 } else { self.switch_all.len().saturating_sub(1) };
                     self.st.drafts.remove(&Field::Filter);
                     // A quick press switches at once, without showing anything.
                     self.after(Tick::Switcher, 90);
@@ -994,7 +1111,7 @@ impl App {
             Key::SwitchKey(k) => self.switch_key(VIRTUAL_KEY(k)),
             Key::SwitchDone => {
                 let to = self.st.switch.get(self.st.selected).copied();
-                self.end_switch();
+                self.forget_switch();
                 if let Some(h) = to {
                     wins::activate(h);
                 }
@@ -1013,9 +1130,33 @@ impl App {
             self.open(What::Switcher, Some(self.here()), None);
         }
     }
-    pub fn end_switch(&mut self) {
-        self.cancel(Tick::Switcher);
+    /// End it while Alt is still down.
+    fn end_switch(&mut self) {
         keys::SWITCHING.store(false, Relaxed);
+        self.forget_switch();
+    }
+    /// Close a window from the switcher, and go on with the others.
+    pub fn close_switched(&mut self, h: isize) {
+        wins::close(h);
+        let at = self.st.switch.iter().position(|x| *x == h);
+        self.st.switch.retain(|x| *x != h);
+        self.switch_all.retain(|x| *x != h);
+        // What was chosen stays chosen.
+        if at.is_some_and(|i| i < self.st.selected) {
+            self.st.selected -= 1;
+        }
+        self.st.selected = self.st.selected.min(self.st.switch.len().saturating_sub(1));
+        self.dirty |= topic::VIEW;
+        if self.switch_all.is_empty() {
+            self.end_switch();
+        }
+    }
+    pub fn go_there(&mut self) {
+        keys::SWITCHING.store(false, Relaxed);
+        self.key(keys::Key::SwitchDone);
+    }
+    fn forget_switch(&mut self) {
+        self.cancel(Tick::Switcher);
         self.st.switch.clear();
         self.switch_all.clear();
         if self.panel() == Some(&What::Switcher) {
@@ -1031,20 +1172,16 @@ impl App {
             VK_UP | VK_DOWN => return self.go_switcher(if k == VK_UP { -1.0 } else { 1.0 }),
             VK_DELETE => {
                 if let Some(h) = self.st.switch.get(self.st.selected).copied() {
-                    wins::close(h);
-                    self.st.switch.retain(|x| *x != h);
-                    self.switch_all.retain(|x| *x != h);
-                    self.st.selected = self.st.selected.min(self.st.switch.len().saturating_sub(1));
-                    self.dirty |= topic::VIEW;
+                    self.close_switched(h);
                 }
                 return;
             }
-            VK_RETURN => return self.key(keys::Key::SwitchDone),
+            VK_RETURN => return self.go_there(),
             VIRTUAL_KEY(0x31..=0x39) if !filter => {
                 let i = (k.0 - VK_1.0) as usize;
                 if i < self.st.switch.len() {
                     self.st.selected = i;
-                    self.key(keys::Key::SwitchDone);
+                    self.go_there();
                 }
                 return;
             }
@@ -1062,7 +1199,7 @@ impl App {
         let Some((n, slot)) = self.front() else { return };
         let Some(s) = self.screens[n].surface(slot) else { return };
         let Some(here) = s.page.out.spots.get(self.st.selected).map(|s| s.r) else { return };
-        let best = s.page.out.spots.iter().enumerate().filter(|(_, s)| (s.r.y - here.y) * dy > 1.0).min_by(|a, b| {
+        let best = s.page.out.spots.iter().enumerate().filter(|(_, s)| matches!(s.act, Act::Window(_)) && (s.r.y - here.y) * dy > 1.0).min_by(|a, b| {
             let d = |r: &Rect| (r.y - here.y).abs() * 10.0 + (r.cx() - here.cx()).abs();
             d(&a.1.r).total_cmp(&d(&b.1.r))
         });
@@ -1153,13 +1290,44 @@ impl App {
         let Some(s) = self.screens.iter().find(|s| s.m.id == id) else { return };
         let (ux, uy) = s.point(x - s.m.x, y - s.m.y);
         let side = if ux + 180.0 > s.ctx.w { -90.0 } else { 90.0 };
-        self.shown.picker = Some(Panel { what: What::Tip(text), monitor: id, from: rect(ux + side - 20.0, uy + 10.0, 40.0, 20.0) });
+        self.shown.picker = Some(Panel { what: What::Tip(text), monitor: id, from: rect(ux + side - 20.0, uy + 10.0, 40.0, 20.0), on: None });
         self.dirty |= topic::VIEW;
     }
 }
 
 fn first_tray<'a>(mut spots: impl Iterator<Item = (Place, &'a Act)>) -> Option<Place> {
     spots.find_map(|(p, a)| matches!(a, Act::Tray(_)).then_some(p))
+}
+
+/// Whether this step completes a swipe. A touchpad sends many small ones and goes on for a while after the fingers have
+/// left it, and all of that is one swipe.
+fn swiped((sum, last): &mut (i32, Option<Instant>), delta: i32, now: Instant) -> bool {
+    const PAUSE: Duration = Duration::from_millis(180);
+    let fresh = last.is_none_or(|t| now.duration_since(t) > PAUSE);
+    *last = Some(now);
+    if fresh {
+        *sum = 0;
+    } else if *sum == i32::MAX {
+        // Done already; this is what is left of it.
+        return false;
+    }
+    *sum += delta;
+    let done = sum.abs() >= 60;
+    if done {
+        *sum = i32::MAX;
+    }
+    done
+}
+
+fn pointer_moved(origin: &mut Option<(i32, i32)>, at: (i32, i32)) -> bool {
+    match *origin {
+        Some(start) if (at.0 - start.0).abs().max((at.1 - start.1).abs()) <= 4 => false,
+        Some(_) => {
+            *origin = None;
+            true
+        }
+        None => true,
+    }
 }
 
 #[cfg(test)]
@@ -1172,5 +1340,27 @@ mod tests {
         assert_eq!(first_tray(controls.into_iter()), None);
         let icons = [(Place::Chrome(1), &Act::Tray(3)), (Place::Chrome(2), &Act::Tray(6))];
         assert_eq!(first_tray(controls.into_iter().chain(icons)), Some(Place::Chrome(1)));
+    }
+
+    #[test]
+    fn one_swipe_goes_one_further() {
+        let (mut s, t) = ((0, None), Instant::now());
+        let at = |ms: u64| t + Duration::from_millis(ms);
+        // Fingers, then what the touchpad adds by itself.
+        let n = (0..60).filter(|i| swiped(&mut s, 12, at(i * 12))).count();
+        assert_eq!(n, 1);
+        assert!(swiped(&mut s, -120, at(1200)), "a tilting wheel does it in one step");
+        assert!(!swiped(&mut s, -20, at(1210)) && !swiped(&mut s, 20, at(2000)) && !swiped(&mut s, 20, at(2010)));
+        assert!(swiped(&mut s, 20, at(2020)));
+    }
+    #[test]
+    fn switcher_ignores_still_cursor_until_it_moves() {
+        let mut origin = Some((500, 300));
+        assert!(!pointer_moved(&mut origin, (500, 300)));
+        assert!(!pointer_moved(&mut origin, (504, 297)));
+        assert_eq!(origin, Some((500, 300)));
+        assert!(pointer_moved(&mut origin, (505, 300)));
+        assert_eq!(origin, None);
+        assert!(pointer_moved(&mut origin, (500, 300)));
     }
 }

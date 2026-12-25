@@ -3,6 +3,45 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 1.0.0
+
+The first version of this fork. It has all of Smooth 0.4.1, what was added to the original up to 25 December 2026, and this:
+
+### Fixed
+
+- Alt+Tab pressed twice in quick succession no longer ends up at the third window the next time.
+- Alt+Tab starts with the window used last, also when another one stays on top.
+- The pointer no longer chooses a window in the switcher just by being there. A click still does.
+- The settings stay where they are scrolled to when something is changed.
+
+### New
+
+- The bar moves to your music: waves, bars, or both, with a halo around the islands if you like. Each beat plucks the waves like
+  strings, or makes them swell if you prefer that. The colours are a mix of the album cover, the windows that are open and the
+  wallpaper, and all of it shows dimly through the islands. It fades out when the music stops. *Settings → Appearance → While music
+  plays* has the choices, a slider for how far it moves, and switches it off.
+
+### Better
+
+- A panel opens where you click: the clock opens Home above itself, and Start opens above its button.
+- Rest on an island for a moment and a small card shows the most important: controls for the music, what is planned today, the next hours
+  of the weather, the programs that need the most. *Settings → Bar* switches it off.
+- The settings of Windows are one click away wherever those of Smooth are: in Home, in the quick settings and in the menu of the bar.
+- New versions come from this fork, so an update does not take away what is different here.
+- Each window in the switcher has a button that closes it, and the others stay.
+- Drag a window out of the switcher to the left or right edge of the screen and it takes that half; at the top it takes all of it.
+  It works for the pictures above the bar too.
+  Windows' own split screen does this, so it suggests a second window and both can be resized together.
+- The window switcher is wide rather than square, and each picture has the shape of its window.
+- The icon under the pointer stands out: those next to it hardly grow any more.
+- When several apps play something, swipe sideways over the music with two fingers, or pull it aside with the mouse, to go from one to the
+  next. Dots show how many there are.
+- A button for shuffle next to the title of what is playing, where the player allows it.
+- A click on the cover or the title of what is playing goes to the program that plays it.
+- Windows seem to go on behind the bar: where one comes up to it, the strip shows it as if below frosted glass, without covering any of it.
+  On the desktop there is nothing but the wallpaper. *Settings → Appearance → Behind the bar* also has a frosted wallpaper, or nothing.
+- The accent can follow the one of Windows, or the cover of the music that plays: W and ♪ next to the colours.
+
 ## 0.4.1
 
 ### Fixed

@@ -79,6 +79,10 @@ pub fn draw(ui: &mut Ui, i: Island) {
         // Without words on it, it says them when pointed at.
         s.tip = (i == Island::Ai && st.cfg.ai.detail == Detail::Rings).then(|| s.detail.clone());
     }
+    if i == Island::Pill && st.pill() == Pill::Media {
+        let a = ui.p.area();
+        super::home::players(ui, rect(a.x, a.bottom() - 6.0, a.w, 4.0));
+    }
     island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h }, st, ctx, i);
 }
 
@@ -411,6 +415,11 @@ pub fn level_color(c: &Palette, level: u8) -> Color {
         0 => c.track,
         n => c.accent.alpha([0.35, 0.55, 0.78, 1.0][(n as usize - 1).min(3)]),
     }
+}
+
+/// Where the Start button is, when the apps are at `r`.
+pub fn start_button(r: Rect) -> Rect {
+    rect(r.x + 5.0, r.y, SLOT, r.h)
 }
 
 fn apps(f: &mut Flow, st: &State, ctx: Ctx) {

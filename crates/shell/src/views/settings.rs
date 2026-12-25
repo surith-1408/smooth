@@ -211,8 +211,35 @@ fn rows(l: &mut List, p: Page) {
                 let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
                 l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
             }
+            l.pick(
+                tr("Behind the bar"),
+                tr("Where a window comes up to it, frosted"),
+                picks!(cfg.look.behind, look.behind; tr("Window") => Behind::Windows, tr("Wallpaper") => Behind::Wallpaper, tr("Nothing") => Behind::Nothing),
+            );
             accent(l);
             l.field(tr("Typeface"), tr("Name of an installed font; empty for the system one"), Field::Font, "Segoe UI");
+            l.section(tr("While music plays"));
+            l.pick(
+                tr("Along the bar"),
+                tr("Moves to the music and is gone when it stops"),
+                picks!(cfg.look.music, look.music; tr("Waves") => Show::Waves, tr("Bars") => Show::Bars, tr("Both") => Show::Both, tr("Nothing") => Show::Off),
+            );
+            if cfg.look.music != Show::Off {
+                if cfg.look.music != Show::Bars {
+                    l.pick(tr("On a beat"), tr("The waves change sides, or swell and sink back"), picks!(cfg.look.music_beat, look.music_beat; tr("Swing") => Beat::Swing, tr("Pulse") => Beat::Pulse));
+                }
+                if let Some(q) = l.row(tr("Movement"), tr("How far it goes up and down"), 230.0) {
+                    let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
+                    l.ui.slider(r, cfg.look.music_swing, None, tr("Movement"), Slide::Swing);
+                }
+                l.toggle(tr("Halo"), tr("The islands glow as well"), cfg.look.music_halo, |c| c.look.music_halo ^= true);
+                l.toggle(tr("See-through islands"), tr("It shows through them too, but dimmer"), cfg.look.music_through, |c| c.look.music_through ^= true);
+                l.pick(
+                    tr("Colours from"),
+                    tr("The album cover, the open windows and the wallpaper"),
+                    picks!(cfg.look.music_colours, look.music_colours; tr("All three") => Mix::All, tr("Album + windows") => Mix::Windows, tr("Album") => Mix::Album),
+                );
+            }
             l.section(tr("Motion"));
             l.pick(tr("Character"), "", picks!(cfg.look.style, look.style; tr("Springy") => MotionStyle::Springy, tr("Calm") => MotionStyle::Calm));
             l.pick(tr("Speed"), "", picks!(cfg.look.speed, look.speed; tr("Relaxed") => MotionSpeed::Relaxed, tr("Normal") => MotionSpeed::Normal, tr("Snappy") => MotionSpeed::Snappy));
@@ -244,6 +271,7 @@ fn rows(l: &mut List, p: Page) {
             }
             l.section(tr("Apps"));
             l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);
+            l.toggle(tr("Show a card while pointing"), tr("Rest on an island for a moment to see the most important"), cfg.bar.peek, |c| c.bar.peek ^= true);
             l.toggle(tr("Show names while pointing"), "", cfg.bar.labels, |c| c.bar.labels ^= true);
             for id in &cfg.bar.hidden_apps {
                 let k = id.clone();
@@ -449,23 +477,30 @@ const EXAMPLE: &str = r#"{"name": "Budget", "windows": [{"label": "Tokens", "use
 fn accent(l: &mut List) {
     let st = l.ui.st;
     let cur = st.cfg.look.accent.clone();
-    let Some(q) = l.row(tr("Accent"), tr("Automatic follows the wallpaper"), 290.0) else { return };
+    let Some(q) = l.row(tr("Accent"), tr("A: wallpaper, ♪: album cover, W: Windows"), 352.0) else { return };
     let c = l.ui.c;
-    let choices = ["", "#7aa2f7", "#a78bfa", "#f472b6", "#fb7185", "#fb923c", "#facc15", "#4ade80", "#2dd4bf"];
+    let choices = ["", MUSIC, WINDOWS, "#7aa2f7", "#a78bfa", "#f472b6", "#fb7185", "#fb923c", "#facc15", "#4ade80", "#2dd4bf"];
     let mut x = q.right();
     for hex in choices.iter().rev() {
         let r = rect(x - 28.0, q.cy() - 13.0, 26.0, 26.0);
         x -= 31.0;
-        let col = smooth_core::color::Color::parse(hex).unwrap_or(st.accent);
+        // Those that come from somewhere have a letter.
+        let (from, sign, name) = match *hex {
+            "" => (None, "A", tr("Automatic")),
+            MUSIC => (st.cover.as_ref().and_then(|c| c.2).map(smooth_core::color::calm), "♪", tr("Music")),
+            WINDOWS => (smooth_platform::util::windows_accent().map(smooth_core::color::rgb), "W", "Windows"),
+            hex => (smooth_core::color::Color::parse(hex), "", hex),
+        };
+        let col = from.unwrap_or(st.accent);
         l.ui.p.circle(r.cx(), r.cy(), 10.0, col);
-        if hex.is_empty() {
-            l.ui.center("A", r, 11.0, 600, smooth_core::color::rgb(0x101014));
+        if !sign.is_empty() {
+            let ink = if col.luminance() > 0.2 { smooth_core::color::rgb(0x101014) } else { smooth_core::color::Color::WHITE };
+            l.ui.center(sign, r, 11.0, 600, ink);
         }
         if *hex == cur {
             l.ui.p.ring(r.cx(), r.cy(), 12.6, 1.8, 1.0, c.text, c.text);
         }
         let v = hex.to_string();
-        let name = if hex.is_empty() { tr("Automatic") } else { hex };
         l.ui.spot(r, name, 13.0, Act::Set(Rc::new(move |c| c.look.accent = v.clone()))).role = Role::Radio(*hex == cur);
     }
 }

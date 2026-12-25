@@ -63,6 +63,8 @@ pub enum Msg {
     Agents(Option<Vec<Agent>>),
     /// A small picture of the desktop, its colour, and blurred ones for glass, by screen.
     Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
+    /// What is behind the bar of a screen, and the parts of it to show: from, to.
+    Floor(isize, Pixels, Vec<(i32, i32)>),
     Wallpapers(Vec<String>),
     ChosenIcon(String, String),
     /// Colour under the pointer while picking; `true` when it was clicked.
@@ -279,10 +281,19 @@ pub fn files(link: &Link, query: String) {
     let link = link.clone();
     let turn = QUERY.fetch_add(1, SeqCst) + 1;
     thread("files", move || {
-        let hits = os::files::search(&query, 8).unwrap_or_default();
-        // Something else was typed in the meantime.
-        if QUERY.load(SeqCst) == turn {
-            link.send(Msg::Files(query, hits));
+        const MAX: usize = 8;
+        // Something else may be typed in the meantime.
+        let current = || QUERY.load(SeqCst) == turn;
+        let mut hits = os::files::search(&query, MAX).unwrap_or_default();
+        if current() {
+            link.send(Msg::Files(query.clone(), hits.clone()));
+        }
+        if hits.len() < MAX && current() {
+            let more = os::files::elsewhere(&query, MAX - hits.len());
+            if !more.is_empty() && current() {
+                hits.extend(more);
+                link.send(Msg::Files(query, hits));
+            }
         }
     });
 }
@@ -458,6 +469,35 @@ pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i
             })
             .collect();
         link.send(Msg::Wallpaper(small, accent, blurred));
+    });
+}
+
+/// Something to frost: a part of the desktop with its left, top, width and height, or the wallpaper at a point.
+pub enum Ground {
+    Screen(i32, i32, i32, i32),
+    Wallpaper(i32, i32),
+}
+/// Make what goes behind the bar. `flip`: the bar is below what was looked at.
+pub fn floor(link: &Link, screen: isize, from: Ground, flip: bool, solid: Color, parts: Vec<(i32, i32)>) {
+    let link = link.clone();
+    thread("floor", move || {
+        let tint = [solid.b, solid.g, solid.r].map(|c| c * 255.0);
+        let (p, much) = match from {
+            Ground::Screen(x, y, w, h) => (os::image::screen(x, y, w, h), 0.08),
+            Ground::Wallpaper(x, y) => {
+                // The middle of it has the most to say.
+                let p = os::wallpaper::pixels(&os::wallpaper::current(x, y), 192, 108);
+                let (row, a, b) = (p.w as usize * 4, p.h as usize / 4, p.h as usize * 3 / 4);
+                (p.bgra.get(row * a..row * b).map(|v| Pixels { w: p.w, h: (b - a) as u32, bgra: v.to_vec() }), 0.62)
+            }
+        };
+        let Some(p) = p else { return };
+        let to = ((p.w as usize / 24).max(16), 2);
+        let bgra = smooth_core::floor::frost(&p.bgra, (p.w as usize, p.h as usize), to, flip, (tint, much));
+        let w = to.0.min(p.w as usize) as u32;
+        if w > 0 && !bgra.is_empty() {
+            link.send(Msg::Floor(screen, Pixels { w, h: bgra.len() as u32 / 4 / w, bgra }, parts));
+        }
     });
 }
 

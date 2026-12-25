@@ -1,7 +1,8 @@
 //! Open windows: which there are, whose they are, and what can be done with them.
-use crate::util::{file_stem, hwnd, id, process_path, text};
+use crate::util::{file_stem, hwnd, id, process_path, reg_keys, reg_text, text};
 use crate::Post;
 use smooth_core::layout::land;
+use smooth_core::layout::Snap;
 use smooth_core::{rect, Rect};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -13,6 +14,8 @@ use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Storage::EnhancedStorage::*;
 use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::HiDpi::*;
@@ -156,6 +159,22 @@ impl Lister {
     }
 }
 
+/// How wide a window is for its height; a minimised one as it will be when it comes back.
+pub fn shape(h: isize) -> Option<f32> {
+    unsafe {
+        let w = hwnd(h);
+        let mut r = RECT::default();
+        if IsIconic(w).as_bool() {
+            let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+            GetWindowPlacement(w, &mut p).ok()?;
+            r = p.rcNormalPosition;
+        } else {
+            GetWindowRect(w, &mut r).ok()?;
+        }
+        (r.right > r.left && r.bottom > r.top).then(|| (r.right - r.left) as f32 / (r.bottom - r.top) as f32)
+    }
+}
+
 pub fn foreground() -> isize {
     unsafe { id(GetForegroundWindow()) }
 }
@@ -208,6 +227,9 @@ pub struct Landing {
     /// Its real place, which includes the invisible edges that are there to be grabbed.
     place: Rect,
     maximized: bool,
+    /// It takes half of the screen, and whether that is the left one.
+    pub half: bool,
+    pub left: bool,
 }
 fn from(r: RECT) -> Rect {
     rect(r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32)
@@ -233,7 +255,15 @@ pub fn landing(h: isize, x: i32, y: i32) -> Option<Landing> {
         let (old, new) = (info(was)?, info(to)?);
         let hidden = IsIconic(w).as_bool();
         let maximized = IsZoomed(w).as_bool() || hidden && p.flags.contains(WPF_RESTORETOMAXIMIZED);
-        if maximized && !hidden && was == to {
+        let work = from(new.rcWork);
+        // Only a window that can change its size has any use for half a screen.
+        let sizes = GetWindowLongPtrW(w, GWL_STYLE) as u32 & WS_THICKFRAME.0 != 0;
+        let snap = smooth_core::layout::snap((x as f32, y as f32), work).filter(|_| sizes);
+        let half = match snap {
+            Some(Snap::Half(r)) => Some(r),
+            _ => None,
+        };
+        if half.is_none() && maximized && !hidden && was == to {
             return None;
         }
         let mut place = from(p.rcNormalPosition);
@@ -244,7 +274,7 @@ pub fn landing(h: isize, x: i32, y: i32) -> Option<Landing> {
             place = from(r);
             if r == old.rcMonitor {
                 let all = from(new.rcMonitor);
-                return (was != to).then_some(Landing { monitor: id_of(to), seen: all, place: all, maximized });
+                return (was != to).then_some(Landing { monitor: id_of(to), seen: all, place: all, maximized, half: false, left: false });
             }
             let mut q = RECT::default();
             if DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32).is_ok() {
@@ -253,9 +283,62 @@ pub fn landing(h: isize, x: i32, y: i32) -> Option<Landing> {
         }
         let k = dpi(to) / dpi(was);
         let [l, t, r, b] = edges;
-        let seen = land(((place.w - l - r) * k, (place.h - t - b) * k), (x as f32, y as f32), from(new.rcWork));
+        let seen = half.unwrap_or_else(|| land(((place.w - l - r) * k, (place.h - t - b) * k), (x as f32, y as f32), work));
         let place = rect(seen.x - l * k, seen.y - t * k, seen.w + (l + r) * k, seen.h + (t + b) * k);
-        Some(Landing { monitor: id_of(to), seen: if maximized { from(new.rcWork) } else { seen }, place, maximized })
+        let maximized = half.is_none() && (maximized || snap == Some(Snap::Whole));
+        Some(Landing { monitor: id_of(to), seen: if maximized { work } else { seen }, place, maximized, half: half.is_some(), left: half.is_some_and(|r| r.x == work.x) })
+    }
+}
+/// Does Windows arrange windows side by side here, or has the user switched that off?
+pub fn arranges() -> bool {
+    let mut on = BOOL(0);
+    unsafe { SystemParametersInfoW(SPI_GETWINARRANGING, 0, Some(&mut on as *mut _ as _), Default::default()).is_ok() && on.as_bool() }
+}
+/// Has Windows itself put it on this side of the screen?
+pub fn arranged(h: isize, l: &Landing) -> bool {
+    unsafe {
+        // Not in any header or library, says its documentation.
+        let Some(f) = GetModuleHandleW(w!("user32.dll")).ok().and_then(|m| GetProcAddress(m, s!("IsWindowArranged"))) else { return false };
+        let f: unsafe extern "system" fn(HWND) -> BOOL = std::mem::transmute(f);
+        let mut q = RECT::default();
+        if !f(hwnd(h)).as_bool() || DwmGetWindowAttribute(hwnd(h), DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32).is_err() {
+            return false;
+        }
+        // Next to another one it may get more or less than half.
+        let q = from(q);
+        const NEAR: f32 = 14.0;
+        let (a, b) = if l.left { (q.x, l.seen.x) } else { (q.right(), l.seen.right()) };
+        (a - b).abs() < NEAR && (q.y - l.seen.y).abs() < NEAR && (q.bottom() - l.seen.bottom()).abs() < NEAR && q.w < l.seen.w * 1.8
+    }
+}
+/// Bring it to where Windows can put it on a side of the right screen. `false`: it cannot be moved.
+pub fn prepare(h: isize, l: &Landing) -> bool {
+    unsafe {
+        let w = hwnd(h);
+        if id_of(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST)) != l.monitor {
+            return move_to(h, l);
+        }
+        !IsIconic(w).as_bool() || ShowWindowAsync(w, SW_RESTORE).as_bool()
+    }
+}
+/// How wide the invisible edges of a window are can only be told once it is no longer maximised. So look again a moment
+/// after it was moved, and take away what is left between it and its half of the screen.
+pub fn settle(h: isize, l: &Landing) {
+    unsafe {
+        let w = hwnd(h);
+        let (mut r, mut q) = (RECT::default(), RECT::default());
+        if !l.half || IsIconic(w).as_bool() || IsZoomed(w).as_bool() || GetWindowRect(w, &mut r).is_err() {
+            return;
+        }
+        if DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32).is_err() {
+            return;
+        }
+        let (r, q, s) = (from(r), from(q), l.seen);
+        if (q.x - s.x).abs().max((q.y - s.y).abs()).max((q.w - s.w).abs()).max((q.h - s.h).abs()) < 1.0 {
+            return;
+        }
+        let (x, y) = (s.x - (q.x - r.x), s.y - (q.y - r.y));
+        let _ = SetWindowPos(w, None, x as i32, y as i32, (s.w + r.w - q.w) as i32, (s.h + r.h - q.h) as i32, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
     }
 }
 /// Move it there. `false` when Windows does not allow it, because the program
@@ -397,15 +480,59 @@ pub fn reaches(h: isize, monitor: isize, (l, t, r, b): (i32, i32, i32, i32)) -> 
         q.left < r && q.right > l && q.top < b && q.bottom > t
     }
 }
+/// Left and right end of a window that is to be seen in this area.
+pub fn across(h: isize, (l, t, r, b): (i32, i32, i32, i32)) -> Option<(i32, i32)> {
+    unsafe {
+        let w = hwnd(h);
+        let mut q = RECT::default();
+        DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32).ok()?;
+        (!IsIconic(w).as_bool() && q.top < b && q.bottom > t && q.left < r && q.right > l).then_some((q.left.max(l), q.right.min(r)))
+    }
+}
+/// Left and right end of what is visible of a window, if it comes right up to this strip of a monitor.
+pub fn meets(h: isize, monitor: isize, (l, t, r, b): (i32, i32, i32, i32), bottom: bool) -> Option<(i32, i32)> {
+    unsafe {
+        let w = hwnd(h);
+        if IsIconic(w).as_bool() || IsZoomed(w).as_bool() && MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST).0 as isize != monitor {
+            return None;
+        }
+        let mut q = RECT::default();
+        DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32).ok()?;
+        // As good as there, and tall enough to be more than an edge.
+        const NEAR: i32 = 6;
+        let there = if bottom { q.bottom >= t - NEAR && q.top < t - 60 } else { q.top <= b + NEAR && q.bottom > b + 60 };
+        (there && q.left < r && q.right > l).then_some((q.left, q.right))
+    }
+}
 /// Windows itself says a full-screen game is running.
 pub fn game_running() -> bool {
     unsafe { SHQueryUserNotificationState().is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN) }
+}
+/// Windows keeps a list of the games it has seen, for its Game Bar and Game Mode. It knows those that come from no shop
+/// and those that fill the screen with an ordinary window. `exe` is a full path in small letters.
+pub fn listed_game(exe: &str) -> bool {
+    const LIST: &str = r"System\GameConfigStore\Children";
+    /// A game started for the first time may join the list a moment later, so a no is asked about again.
+    const AGAIN: Duration = Duration::from_secs(5);
+    thread_local!(static LAST: RefCell<(String, bool, Option<Instant>)> = const { RefCell::new((String::new(), false, None)) });
+    if exe.is_empty() {
+        return false;
+    }
+    LAST.with_borrow_mut(|last| {
+        if last.0 != exe || !last.1 && last.2.is_none_or(|t| t.elapsed() > AGAIN) {
+            let yes = reg_keys(HKEY_CURRENT_USER, LIST).iter().any(|k| reg_text(HKEY_CURRENT_USER, &format!("{LIST}\\{k}"), "MatchedExeFullPath").is_some_and(|p| p.to_lowercase() == exe));
+            *last = (exe.into(), yes, Some(Instant::now()));
+        }
+        last.1
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Change {
     /// Something appeared, disappeared, moved between desktops or was minimised.
     List,
+    /// Another process took the foreground.
+    Foreground,
     /// The window in front moved or changed size; only with `FOLLOW`.
     Moved,
     /// A taskbar window of Explorer was shown.
@@ -431,7 +558,10 @@ pub fn watch(post: Post<Change>) {
             return;
         }
         let what = match ev {
-            EVENT_SYSTEM_FOREGROUND => return follow(h),
+            EVENT_SYSTEM_FOREGROUND => {
+                follow(h);
+                Change::Foreground
+            }
             EVENT_SYSTEM_MOVESIZEEND if !FOLLOW.load(Relaxed) => return,
             EVENT_SYSTEM_MOVESIZEEND => Change::Moved,
             EVENT_OBJECT_LOCATIONCHANGE => {
@@ -526,6 +656,21 @@ pub fn describe(exe: &str) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_program_windows_never_saw_as_a_game_is_not_listed() {
+        assert!(!listed_game(""));
+        assert!(!listed_game(r"c:\windows\explorer.exe"));
+    }
+    #[test]
+    #[ignore = "needs a computer that has played something"]
+    fn games_windows_has_seen_are_listed() {
+        let list = r"System\GameConfigStore\Children";
+        let all: Vec<_> = reg_keys(HKEY_CURRENT_USER, list).iter().filter_map(|k| reg_text(HKEY_CURRENT_USER, &format!("{list}\\{k}"), "MatchedExeFullPath")).collect();
+        assert!(!all.is_empty());
+        for p in all {
+            assert!(listed_game(&p.to_lowercase()), "{p}");
+        }
+    }
     #[test]
     fn borderless_maximised_windows_are_not_full_screen() {
         let screen = RECT { left: 0, top: 0, right: 2560, bottom: 1600 };

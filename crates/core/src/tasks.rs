@@ -32,6 +32,12 @@ pub fn arrange(order: &mut Vec<String>, pins: &[String], windows: &[(isize, Stri
     order.iter().filter(|id| !hidden.contains(id)).map(|id| Task { id: id.clone(), windows: windows.iter().filter(|w| w.1 == *id).map(|w| w.0).collect(), pinned: pins.contains(id) }).collect()
 }
 
+/// The window of an app to bring forward when one of its messages is clicked: the one in use, or else the
+/// one that was used last. `windows` are front to back.
+pub fn to_show(windows: &[isize], active: isize) -> Option<isize> {
+    windows.iter().find(|w| **w == active).or(windows.first()).copied()
+}
+
 /// Pins first and in their order, then the rest as it was. For when the pins become known after the open windows.
 pub fn pins_first(order: &mut [String], pins: &[String]) {
     order.sort_by_key(|id| pins.iter().position(|p| p == id).unwrap_or(pins.len()));
@@ -118,6 +124,28 @@ pub fn own_shortcut<'a>(aumid: &str, shortcuts: &'a [Shortcut], apps: &[(&str, &
     (s.program.is_empty() && !s.file.is_empty() && !apps.iter().any(|a| a.0.eq_ignore_ascii_case(aumid))).then_some(&s.file)
 }
 
+/// Programs without an id of their own give the name of their file to say who plays, `Spotify.exe`.
+fn plays(app: &str, id: &str, exe: &str) -> bool {
+    let file = exe.rsplit('\\').next().unwrap_or(exe);
+    !app.is_empty() && (id.eq_ignore_ascii_case(app) || exe.eq_ignore_ascii_case(app) || file.eq_ignore_ascii_case(app))
+}
+/// The window of the program that plays. `windows`: window, id, program, from front to back.
+pub fn player_window(app: &str, windows: &[(isize, &str, &str)]) -> Option<isize> {
+    windows.iter().find(|w| plays(app, w.1, w.2)).map(|w| w.0)
+}
+/// The same among installed apps, which are `(id, program)`.
+pub fn player_app(app: &str, apps: &[(&str, &str)]) -> Option<usize> {
+    apps.iter().position(|a| plays(app, a.0, a.1))
+}
+
+/// The order for switching windows: the one used last comes first, whatever lies on top of what. Minimised ones
+/// follow after all others. `windows`: from front to back, and whether each is minimised.
+pub fn by_use(recent: &[isize], windows: &[(isize, bool)]) -> Vec<isize> {
+    let mut v = windows.to_vec();
+    v.sort_by_key(|(h, small)| (*small, recent.iter().position(|r| r == h).unwrap_or(usize::MAX)));
+    v.into_iter().map(|w| w.0).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,6 +154,34 @@ mod tests {
     }
     fn ids(t: &[Task]) -> String {
         t.iter().map(|t| t.id.as_str()).collect()
+    }
+    #[test]
+    fn who_plays() {
+        let w = [(1, "", r"C:\B\browser.exe"), (2, "", r"C:\U\Spotify\Spotify.exe"), (3, "Store.Music_x!App", r"C:\W\music.exe")];
+        assert_eq!(player_window("Spotify.exe", &w), Some(2));
+        assert_eq!(player_window("store.music_x!app", &w), Some(3));
+        assert_eq!((player_window("", &w), player_window("Other.exe", &w)), (None, None));
+        let apps = [("Browser", r"C:\B\browser.exe"), ("Spotify.Desktop", r"C:\U\Spotify\Spotify.exe")];
+        assert_eq!(player_app("Spotify.exe", &apps), Some(1));
+        assert_eq!(player_app("Browser", &apps), Some(0));
+    }
+    #[test]
+    fn the_window_before_comes_second() {
+        // 9 stays on top of everything, but nobody has used it for a while.
+        let w = [(9, false), (1, false), (2, false), (3, true), (4, false)];
+        assert_eq!(by_use(&[1, 2, 9], &w), [1, 2, 9, 4, 3]);
+        assert_eq!(by_use(&[1, 3, 2], &w), [1, 2, 9, 4, 3], "minimised ones last");
+        assert_eq!(by_use(&[], &w), [9, 1, 2, 4, 3], "as they lie when nothing is known");
+        assert_eq!(by_use(&[7, 2], &w[1..3]), [2, 1], "some are closed by now");
+        assert!(by_use(&[1], &[]).is_empty());
+    }
+    #[test]
+    fn a_message_shows_the_window_in_use() {
+        assert_eq!(to_show(&[], 7), None);
+        assert_eq!(to_show(&[1, 2], 7), Some(1));
+        // Already in front: that one stays, instead of the next one coming or it being put away.
+        assert_eq!(to_show(&[1], 1), Some(1));
+        assert_eq!(to_show(&[1, 2], 2), Some(2));
     }
     #[test]
     fn pins_first_then_open_ones() {

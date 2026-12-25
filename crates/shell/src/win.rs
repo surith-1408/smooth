@@ -30,6 +30,8 @@ pub enum Ev {
     /// The mouse was taken away in the middle of a drag.
     Lost,
     Wheel(isize, i32, i32, i32),
+    /// Sideways, with two fingers on a touchpad or a wheel that tilts.
+    Swipe(isize, i32, i32, i32),
     Key(u16),
     Char(char),
     Active(isize, bool),
@@ -138,6 +140,11 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             WM_RBUTTONUP => push(Ev::Release(me, Button::Right, x, y)),
             WM_MBUTTONUP => push(Ev::Release(me, Button::Middle, x, y)),
             WM_CAPTURECHANGED => push(Ev::Lost),
+            WM_MOUSEHWHEEL => {
+                let mut p = POINT { x: l.0 as i16 as i32, y: (l.0 >> 16) as i16 as i32 };
+                let _ = ScreenToClient(h, &mut p);
+                push(Ev::Swipe(me, (w.0 >> 16) as i16 as i32, p.x, p.y));
+            }
             WM_MOUSEWHEEL => {
                 let mut p = POINT { x, y };
                 let _ = ScreenToClient(h, &mut p);

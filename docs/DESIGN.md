@@ -178,6 +178,15 @@ reaches it), whether the pointer called it back, whether something of it is open
 - To notice windows that come close, Smooth listens to the end of every move, and to changes of place only from the thread of the window in
   front: listened to globally, they are reported for everything that moves, the pointer included. A look every two seconds catches the rest.
 
+## Behind the bar
+
+The strip kept for the bar shows the desktop, which under a maximised window is a foreign band. So where windows come up to it, they seem
+to go on below frosted glass: `wins::meets` says which do, `core::floor::along` how far, and `core::floor::frost` makes a tiny soft picture,
+upside down, of the few rows right above, where the shadows of the islands no longer reach. It takes what most of each part looks like,
+not the average, so text leaves no trace. The compositor stretches it. It
+covers the last two units of the window, where Windows draws the outline of the active one. It is made anew after changes, and every two
+seconds while a window is there, less often when nobody is. With a panel open nothing is read, as that would be in the picture.
+
 ## Moving windows
 
 A preview dragged out of the bar becomes a card of its own (`Overlay::haul`). It follows the pointer without a spring, on every
@@ -185,7 +194,8 @@ screen it touches, so between two screens each shows its part. The outline is wh
 letting go changes nothing: over the bar, over the place the preview came from, or on the same screen for a maximised window.
 
 `wins::landing` works that out from the window as it is now, and `wins::move_to` does it. An ordinary window keeps its size,
-corrected for the scale of the other screen, and its invisible edges do not count. A maximised one has to be restored first:
+corrected for the scale of the other screen, and its invisible edges do not count. Near the left or right edge
+it takes that half of the screen, at the top all of it (`core::layout::snap`). A maximised one has to be restored first:
 Windows keeps it on its screen otherwise. Everything is posted, never sent, so a program that hangs cannot take the bar with it.
 
 The live picture is moved, not registered again, or it would blink with every step of the mouse.
@@ -212,6 +222,9 @@ understand is the same as none.
 Windows gives other programs the words of a notification but not its picture. That is in the original text, which Windows keeps in
 `wpndatabase.db`; it is opened read-only, with the SQLite that comes with Windows, and only when there is a new notification. If that ever stops working, the icon of the app
 is shown instead.
+
+The same text can say where a click leads. An address that anybody can open is opened; what only the sender understands is not guessed at, and the app
+comes forward instead. A message never puts a window away, as a click on the icon does.
 
 ## Uninstalling
 

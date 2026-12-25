@@ -20,6 +20,8 @@ pub enum Key {
     Search,
     /// Win+V: what was copied.
     Clips,
+    /// Alt+Tab pressed for the first time since Alt went down. The key itself follows.
+    SwitchStart,
     /// Alt+Tab pressed; true goes backwards.
     Switch(bool),
     /// Alt released: go to the chosen window.
@@ -35,7 +37,7 @@ pub static WIN: AtomicBool = AtomicBool::new(false);
 pub static ALT_TAB: AtomicBool = AtomicBool::new(false);
 pub static VOLUME: AtomicBool = AtomicBool::new(false);
 pub static CLIPS: AtomicBool = AtomicBool::new(false);
-/// Set by the shell while the window switcher is open.
+/// Set while windows are being switched. The hook sets and clears it; the shell only ends it early.
 pub static SWITCHING: AtomicBool = AtomicBool::new(false);
 static THREAD: AtomicU32 = AtomicU32::new(0);
 /// When keys for a screenshot were pressed last, in milliseconds since the start of Windows; 0 for never.
@@ -227,12 +229,24 @@ fn mask_key() {
 }
 
 fn press(v: VIRTUAL_KEY, up: bool) -> INPUT {
-    INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: v, dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() }, dwExtraInfo: OURS, ..Default::default() } } }
+    let mut flags = if up { KEYEVENTF_KEYUP } else { Default::default() };
+    if matches!(v, VK_LEFT | VK_RIGHT) {
+        // The arrows, not those of the number pad.
+        flags |= KEYEVENTF_EXTENDEDKEY;
+    }
+    INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: v, dwFlags: flags, dwExtraInfo: OURS, ..Default::default() } } }
 }
 /// Press Ctrl+V for the user.
 pub fn paste() {
     unsafe {
         SendInput(&[press(VK_CONTROL, false), press(VK_V, false), press(VK_V, true), press(VK_CONTROL, true)], size_of::<INPUT>() as i32);
+    }
+}
+/// Press Win and an arrow for the user: Windows itself then puts the window in front on that side.
+pub fn snap(left: bool) {
+    let side = if left { VK_LEFT } else { VK_RIGHT };
+    unsafe {
+        SendInput(&[press(VK_LWIN, false), press(side, false), press(side, true), press(VK_LWIN, true)], size_of::<INPUT>() as i32);
     }
 }
 /// Is something held down that would turn Ctrl+V into something else, or Enter, which would repeat?
@@ -264,8 +278,15 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     let v = m.step(k.vkCode as u16, down, &on);
                     if let (Some(key), Some(p)) = (v.key, post.as_ref()) {
                         // Before the shell gets to it, so the next key already goes to the switcher.
-                        if matches!(key, Key::Switch(_)) {
-                            SWITCHING.store(true, Relaxed);
+                        match key {
+                            Key::Switch(_) => {
+                                if !SWITCHING.swap(true, Relaxed) {
+                                    p(Key::SwitchStart);
+                                }
+                            }
+                            // Here and not in the shell: that may be late, and Tab may be down again by then.
+                            Key::SwitchDone => SWITCHING.store(false, Relaxed),
+                            _ => {}
                         }
                         p(key);
                     }

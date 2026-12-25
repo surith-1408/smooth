@@ -1,10 +1,11 @@
 //! Doing what was asked for.
 use crate::app::{App, Tick};
 use crate::jobs;
-use crate::overlay::{grows_from, Slot};
+use crate::overlay::{moves, Slot};
 use crate::state::*;
 use crate::surface::{Poke, STEP};
 use crate::views::topic;
+use smooth_core::config::Island;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
@@ -25,6 +26,16 @@ pub struct At {
 }
 
 impl App {
+    /// The island a panel belongs to when something in `slot` opens it, unless that is its usual one.
+    fn seat(&self, w: &What, slot: Slot) -> Option<Island> {
+        match slot {
+            _ if !moves(w) => None,
+            Slot::Bar(Island::Status) => Some(Island::Status),
+            // The keyboard, in a panel that is open already.
+            Slot::Pop => self.shown.panel.as_ref().and_then(|p| p.on),
+            _ => None,
+        }
+    }
     pub fn act(&mut self, a: Act, at: At) {
         // A menu is gone once something was chosen from it.
         if at.slot == Slot::Menu {
@@ -34,7 +45,7 @@ impl App {
             Act::None | Act::Slide(_) => {}
             Act::Open(What::Menu(m)) => {
                 // A menu of the bar has nothing to do with the panel that is open next to it.
-                if matches!(at.slot, Slot::Bar(i) if self.panel().is_some_and(|p| grows_from(p) != Some(i))) {
+                if matches!(at.slot, Slot::Bar(i) if self.shown.panel.as_ref().is_some_and(|p| p.island() != Some(i))) {
                     self.close(false);
                 }
                 self.open_menu(What::Menu(m), at.monitor, at.x, at.y)
@@ -42,15 +53,18 @@ impl App {
             // It must not take the keyboard from whatever the screenshot is for.
             Act::Open(What::Shot) => self.open_soft(What::Shot, at.monitor, at.from),
             Act::Open(w) => {
-                let from = matches!(w, What::Windows(_)).then_some(at.from);
-                self.open(w, Some(at.monitor), from)
+                let from = matches!(w, What::Windows(_) | What::Start).then_some(at.from);
+                let on = self.seat(&w, at.slot);
+                self.open_on(w, Some(at.monitor), from, on)
             }
             Act::Toggle(w) => {
-                if self.is_open(&w, at.monitor) && !self.soft {
+                let on = self.seat(&w, at.slot);
+                let here = self.shown.panel.as_ref().is_some_and(|p| p.on == on);
+                if self.is_open(&w, at.monitor) && here && !self.soft {
                     self.close(true)
                 } else {
-                    let from = matches!(w, What::Widget(smooth_core::config::Island::Apps)).then_some(at.from);
-                    self.open(w, Some(at.monitor), from)
+                    let from = matches!(w, What::Start | What::Widget(Island::Apps)).then_some(at.from);
+                    self.open_on(w, Some(at.monitor), from, on)
                 }
             }
             Act::Close => self.close(true),
@@ -117,15 +131,27 @@ impl App {
                     self.say(tr("Windows did not allow it"), "");
                 }
             }
+            // In the switcher a click is the choice; pointing alone is none.
+            Act::Window(h) if self.panel() == Some(&What::Switcher) => {
+                if let Some(i) = self.st.switch.iter().position(|x| *x == h) {
+                    self.st.selected = i;
+                    self.go_there();
+                }
+            }
             Act::Window(h) => {
                 self.close(false);
                 wins::activate(h);
             }
             Act::CloseWindow(h) => {
-                wins::close(h);
+                if self.panel() == Some(&What::Switcher) {
+                    self.close_switched(h);
+                } else {
+                    wins::close(h);
+                }
                 self.after(Tick::Windows, 200);
             }
 
+            Act::Player => self.player(),
             Act::Media(c) => {
                 if c == media::Cmd::Toggle {
                     // Do not wait for the player to answer.
@@ -133,6 +159,10 @@ impl App {
                         (t.position, t.at, t.playing) = (t.now(), Instant::now(), !t.playing);
                         self.dirty |= topic::MEDIA;
                     }
+                }
+                if let (media::Cmd::Shuffle(on), Some(t)) = (c, &mut self.st.track) {
+                    t.shuffle = on;
+                    self.dirty |= topic::MEDIA;
                 }
                 let _ = self.to.media.send(c);
             }
@@ -201,9 +231,10 @@ impl App {
             Act::NoteOpen(id) => {
                 let note = self.st.notes.iter().find(|n| n.id == id).or(self.st.toast.as_ref().map(|t| &t.note)).cloned();
                 self.dismiss(id);
-                if let Some(n) = note.filter(|n| !n.aumid.is_empty()) {
-                    self.app(&self.st.sender(&n));
-                    self.close(false);
+                match note {
+                    Some(notify::Note { link: Some(l), .. }) => self.act(Act::Url(l), at),
+                    Some(n) if !n.aumid.is_empty() => self.show(&self.st.sender(&n)),
+                    _ => {}
                 }
             }
             Act::NoteDismiss(id) => self.dismiss(id),
@@ -428,6 +459,27 @@ impl App {
             }
         }
     }
+    /// Bring the program that plays to the front, or start it when it has no window.
+    fn player(&mut self) {
+        let Some(app) = self.st.track.as_ref().map(|t| t.app.clone()) else { return };
+        let wins: Vec<_> = self.st.wins.iter().map(|w| (w.hwnd, w.aumid.as_str(), w.exe.as_str())).collect();
+        if let Some(h) = smooth_core::tasks::player_window(&app, &wins) {
+            self.close(false);
+            return wins::activate(h);
+        }
+        let apps: Vec<(&str, &str)> = self.st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
+        let id = smooth_core::tasks::player_app(&app, &apps).map_or(app, |i| self.st.apps[i].id.clone());
+        self.launch(id, false)
+    }
+    /// A click on something an app said: bring it forward. Unlike a click on its icon, this never puts it away.
+    fn show(&mut self, id: &str) {
+        let Some(w) = smooth_core::tasks::to_show(&self.windows_of(id), self.st.active) else {
+            return self.launch(id.to_string(), false);
+        };
+        self.close(false);
+        self.poke(id, Poke::Hop(STEP));
+        wins::activate(w);
+    }
     fn launch(&mut self, id: String, admin: bool) {
         self.expect();
         self.close(false);
@@ -456,10 +508,13 @@ impl App {
     }
     fn tray_icon(&mut self, i: usize, at: At, c: tray::Click) {
         // Keyboard users can have their pointer on an entirely different monitor.
-        if let (Some(t), Some(screen)) = (self.st.tray.get(i), self.screen(at.monitor)) {
+        if let (Some(t), Some(screen)) = (self.st.tray.get(i).cloned(), self.screen(at.monitor)) {
             let x = screen.m.x + (at.x * screen.scale).round() as i32;
             let y = screen.m.y + (at.y * screen.scale).round() as i32;
-            tray::click(t, c, x, y);
+            if c == tray::Click::Right && self.panel() == Some(&What::Quick(Quick::Main)) {
+                self.begin_tray_menu(screen.input, t.hwnd, tray::owner_pid(&t));
+            }
+            tray::click(&t, c, x, y);
         }
     }
     pub fn copy(&self, t: &str) -> bool {

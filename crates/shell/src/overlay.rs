@@ -6,12 +6,15 @@ use crate::surface::{px, Cx, Place, Surface};
 use crate::ui::{Ctx, Spot};
 use crate::views;
 use crate::win;
-use smooth_compose::parts::{Frame, Lens};
+use smooth_compose::parts::{Floor, Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
+use smooth_compose::show::{Bars, Plan, Ribbon, Show};
 use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
-use smooth_core::config::{Edge, Island};
+use smooth_core::color::Color;
+use smooth_core::config::{Beat, Edge, Island, Show as Kind};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
+use smooth_platform::image::Pixels;
 use smooth_platform::taskbar::Strip;
 use smooth_platform::util::Monitor;
 use smooth_platform::wins::Landing;
@@ -29,6 +32,19 @@ pub struct Panel {
     pub monitor: isize,
     /// What it belongs to: an island, a button, the point of a click.
     pub from: Rect,
+    /// The island it was called from, when that is not the one it usually grows out of.
+    pub on: Option<Island>,
+}
+impl Panel {
+    /// The island that has turned into it, if one has.
+    pub fn island(&self) -> Option<Island> {
+        self.on.filter(|_| moves(&self.what)).or(grows_from(&self.what))
+    }
+}
+
+/// Panels that open where they were called from.
+pub fn moves(w: &What) -> bool {
+    matches!(w, What::Home | What::Clips | What::Update)
 }
 
 /// A window taken from the bar by its picture, on its way to another place.
@@ -44,10 +60,10 @@ pub struct Cargo {
     pub to: Option<Landing>,
 }
 
-/// Which island a panel grows out of, if it does.
-pub fn grows_from(w: &What) -> Option<Island> {
+/// Which island a panel grows out of when nothing else is said, if it does.
+fn grows_from(w: &What) -> Option<Island> {
     match w {
-        What::Home | What::Start | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
+        What::Home | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
         What::Quick(_) => Some(Island::Status),
         _ => None,
     }
@@ -119,6 +135,21 @@ pub enum Slot {
     Bar(Island),
 }
 
+/// What was laid behind the bar: the picture, the parts of it, and whether it hides the outline above.
+type Ground = (Pixels, Vec<(i32, i32)>, bool);
+
+/// Everything that decides what the show looks like, except its colours.
+#[derive(Clone, Copy, PartialEq)]
+struct Stage {
+    kind: Kind,
+    pulse: bool,
+    halo: bool,
+    through: bool,
+    top: bool,
+    /// Pixels painted before the graphics device was replaced are gone.
+    device: u64,
+}
+
 pub struct Overlay {
     pub m: Monitor,
     pub scale: f32,
@@ -129,6 +160,14 @@ pub struct Overlay {
     _target: DesktopWindowTarget,
     /// The islands, and what opens above them.
     bars: ContainerVisual,
+    root: ContainerVisual,
+    /// What is behind the islands, and what was there before.
+    floor: Option<Floor>,
+    floor_was: Option<Floor>,
+    floor_is: Option<Ground>,
+    /// What moves to music between those and the islands, what it was made for, and whether it is on.
+    stage: Option<(Stage, Show, bool)>,
+    stage_was: Option<Show>,
     panels: ContainerVisual,
     touch: Touch,
     style: GlassStyle,
@@ -195,6 +234,12 @@ impl Overlay {
             gfx: gfx.clone(),
             _target: target,
             bars,
+            root,
+            floor: None,
+            floor_was: None,
+            floor_is: None,
+            stage: None,
+            stage_was: None,
             panels,
             touch,
             style: GlassStyle::new(gfx, Backdrop::Solid, scale, Self::shadow(st))?,
@@ -228,7 +273,7 @@ impl Overlay {
     }
     fn shadow(st: &State) -> f32 {
         if st.pal.dark {
-            1.0
+            0.6
         } else {
             0.55
         }
@@ -261,6 +306,147 @@ impl Overlay {
         Ok(())
     }
 
+    /// The strip kept free for the bar, on the desktop: `left, top, right, bottom`.
+    pub fn strip_at(&self, st: &State) -> (i32, i32, i32, i32) {
+        let (m, h) = (&self.m, (layout::STRIP * self.scale).round() as i32);
+        match st.cfg.bar.edge {
+            Edge::Bottom => (m.x, m.y + m.h - h, m.x + m.w, m.y + m.h),
+            Edge::Top => (m.x, m.y, m.x + m.w, m.y + h),
+        }
+    }
+    /// Lay this picture under the bar, as far as `parts` say: from, to, on the desktop. `over`: hide the outline of what
+    /// is above, so that it seems to go on.
+    pub fn floor(&mut self, st: &State, motion: Motion, p: &Pixels, parts: &[(i32, i32)], over: bool) -> Result<()> {
+        let like = |a: &Pixels| (a.w, a.h) == (p.w, p.h) && a.bgra.iter().zip(&p.bgra).all(|(a, b)| a.abs_diff(*b) < 3);
+        if self.floor_is.as_ref().is_some_and(|f| f.1 == parts && f.2 == over && like(&f.0)) {
+            return Ok(());
+        }
+        let (_, top, _, bottom) = self.strip_at(st);
+        let more = if over { (2.0 * self.scale).round() } else { 0.0 };
+        let (y, h) = ((top - self.m.y) as f32, (bottom - top) as f32 + more);
+        let at = rect(0.0, if st.cfg.bar.edge == Edge::Bottom { y - more } else { y }, self.m.w as f32, h);
+        let parts_here: Vec<_> = parts.iter().map(|p| ((p.0 - self.m.x) as f32, (p.1 - self.m.x) as f32)).collect();
+        let f = Floor::new(&self.gfx, &Bitmap::new(p.w, p.h, p.bgra.clone()), at, &parts_here)?;
+        let fresh = self.floor.is_none();
+        self.no_floor(motion)?;
+        // Below the one that fades, so nothing shines through in between.
+        self.root.Children()?.InsertAtBottom(&f.visual)?;
+        f.show(self.side == Side::Here, if fresh { motion.popover() } else { Duration::ZERO })?;
+        self.floor = Some(f);
+        self.floor_is = Some((p.clone(), parts.to_vec(), over));
+        Ok(())
+    }
+    /// Only the desktop behind the bar.
+    pub fn no_floor(&mut self, motion: Motion) -> Result<()> {
+        self.floor_is = None;
+        let Some(f) = self.floor.take() else { return Ok(()) };
+        f.show(false, motion.popover())?;
+        // The one before it has faded by now.
+        if let Some(old) = self.floor_was.replace(f) {
+            self.root.Children()?.Remove(&old.visual)?;
+        }
+        Ok(())
+    }
+    pub fn has_floor(&self) -> bool {
+        self.floor.is_some()
+    }
+
+    /// How light it is behind the bar, from left to right, as far as anything was laid there.
+    pub fn ground(&self) -> Vec<f32> {
+        let Some((p, ..)) = &self.floor_is else { return vec![] };
+        p.bgra.as_chunks::<4>().0.iter().take(p.w as usize).map(|q| (q[0] as f32 + q[1] as f32 + q[2] as f32) / 765.0).collect()
+    }
+
+    fn stage_for(&self, st: &State) -> Stage {
+        let l = &st.cfg.look;
+        Stage { kind: l.music, pulse: l.music_beat == Beat::Pulse, halo: l.music_halo, through: l.music_through, top: st.cfg.bar.edge == Edge::Top, device: self.gfx.generation() }
+    }
+    pub fn performing(&self) -> bool {
+        self.stage.as_ref().is_some_and(|s| s.2)
+    }
+    /// Let the bar move to music, in the way the settings say.
+    pub fn perform(&mut self, st: &State, motion: Motion, colours: &[Color]) -> Result<()> {
+        let want = self.stage_for(st);
+        let time = motion.popover() * 3;
+        if let Some(s) = self.stage.as_mut().filter(|s| s.0 == want) {
+            if !std::mem::replace(&mut s.2, true) {
+                s.1.show(true, time)?;
+            }
+            return s.1.colours(colours, Duration::from_millis(900));
+        }
+        use smooth_core::show;
+        let (_, top, _, bottom) = self.strip_at(st);
+        let stops: Vec<f32> = (0..show::STOPS).map(show::stop).collect();
+        let shapes = show::RIBBONS.map(|r| (r.length, r.speed, r.level, move |x: f32| r.at(x)));
+        let kind = want.kind;
+        let waves = matches!(kind, Kind::Waves | Kind::Both);
+        let plan = Plan {
+            at: rect(0.0, (top - self.m.y) as f32, self.m.w as f32, (bottom - top) as f32),
+            scale: self.scale,
+            hangs: want.top,
+            stops: &stops,
+            pulse: want.pulse,
+            ribbons: shapes.iter().filter(|_| waves).map(|(length, speed, level, at)| Ribbon { length: *length, speed: *speed, level: *level, at }).collect(),
+            bars: matches!(kind, Kind::Bars | Kind::Both).then_some(Bars { parts: 12, strength: if waves { 0.5 } else { 0.9 }, high: &show::bar, by: &|part, k| show::moved_by(part, 12, k) }),
+            halo: want.halo.then_some(if waves { 0.75 } else { 0.9 }),
+            through: want.through.then_some(0.42),
+            island: views::bar::PILL_H * self.scale,
+        };
+        let s = Show::new(&self.gfx, &plan, colours)?;
+        self.root.Children()?.InsertBelow(&s.visual, &self.bars)?;
+        s.set(&st.levels, Duration::ZERO)?;
+        s.swing(st.cfg.look.music_swing, Duration::ZERO)?;
+        s.show(true, time)?;
+        if let Some((_, old, _)) = self.stage.replace((want, s, true)) {
+            old.show(false, motion.popover())?;
+            if let Some(older) = self.stage_was.replace(old) {
+                self.root.Children()?.Remove(&older.visual)?;
+            }
+        }
+        self.dress(true)
+    }
+    /// Ribbons that change sides.
+    pub fn pluck(&self, which: &[Option<smooth_core::show::Pluck>]) {
+        if let Some(s) = self.stage.as_ref().filter(|s| s.2) {
+            for (n, p) in which.iter().enumerate().filter_map(|(n, p)| Some((n, (*p)?))) {
+                let _ = s.1.pluck(n, p.up, p.beat);
+            }
+        }
+    }
+    pub fn swing(&self, st: &State) {
+        if let Some(s) = &self.stage {
+            let _ = s.1.swing(st.cfg.look.music_swing, Duration::from_millis(120));
+        }
+    }
+    /// Is it on, and as the settings want it?
+    pub fn performs(&self, st: &State) -> bool {
+        self.stage.as_ref().is_some_and(|s| s.2 && s.0 == self.stage_for(st))
+    }
+    /// The music has stopped. What there is stays until `strike`, in case it goes on.
+    pub fn rest(&mut self, motion: Motion) {
+        if let Some(s) = self.stage.as_mut().filter(|s| s.2) {
+            s.2 = false;
+            let _ = s.1.show(false, motion.popover() * 4);
+        }
+    }
+    /// Remove what cannot be seen any more, so that nothing moves for nobody.
+    pub fn strike(&mut self) {
+        let over = self.stage.take_if(|s| !s.2).map(|s| s.1);
+        if over.is_some() {
+            for (_, s) in &self.bar {
+                let _ = s.glass.undress();
+            }
+        }
+        for s in [over, self.stage_was.take()].into_iter().flatten() {
+            let _ = self.root.Children().and_then(|c| c.Remove(&s.visual));
+        }
+    }
+    /// The islands take part. `all`: also those that already did, in what was there before.
+    fn dress(&self, all: bool) -> Result<()> {
+        let Some((_, show, _)) = &self.stage else { return Ok(()) };
+        self.bar.iter().enumerate().filter(|(_, b)| all || !b.1.glass.dressed()).try_for_each(|(n, b)| show.dress(&b.1.glass, n))
+    }
+
     /// Keep maximised windows off the bar.
     pub fn reserve(&mut self, st: &State, on: bool) {
         if !on {
@@ -287,7 +473,7 @@ impl Overlay {
         let sh = self.gfx.shared.clone();
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);
         let (panel, menu, tip) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.picker).or_else(|| mine(&shown.tip)));
-        let grown = panel.as_ref().and_then(|p| Some((grows_from(&p.what)?, views::size(st, &sh, self.ctx, &p.what))));
+        let grown = panel.as_ref().and_then(|p| Some((p.island()?, views::size(st, &sh, self.ctx, &p.what))));
         let mut places = layout::islands(st, &sh, &mut self.ctx, grown);
         if self.alone {
             if let Some(p) = places.iter_mut().find(|p| p.0 == Island::Pill) {
@@ -308,7 +494,7 @@ impl Overlay {
 
         let mut old = std::mem::take(&mut self.bar);
         for (i, r) in &places {
-            let what = panel.as_ref().map(|p| &p.what).filter(|w| grows_from(w) == Some(*i)).cloned().unwrap_or(What::Island(*i));
+            let what = panel.as_ref().filter(|p| p.island() == Some(*i)).map(|p| p.what.clone()).unwrap_or(What::Island(*i));
             match old.iter().position(|b| b.0 == *i) {
                 Some(k) => {
                     let (_, mut s) = old.remove(k);
@@ -349,6 +535,7 @@ impl Overlay {
                 }
             }
         }
+        self.dress(false)?;
         for (i, s) in old {
             s.glass.pop_out(motion.popover())?;
             let c = self.carriers.iter().position(|c| c.0 == i).map(|k| self.carriers.remove(k).1);
@@ -361,7 +548,7 @@ impl Overlay {
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
 
         // What floats: at most one popover, one sheet, one menu, one tooltip.
-        let floating = |p: &Option<Panel>, sheet: bool| p.clone().filter(|p| grows_from(&p.what).is_none() && in_the_middle(&p.what) == sheet);
+        let floating = |p: &Option<Panel>, sheet: bool| p.clone().filter(|p| p.island().is_none() && in_the_middle(&p.what) == sheet);
         let apps = places.iter().find(|i| i.0 == Island::Apps && st.cfg.bar.magnify).map(|i| i.1);
         let rect_of = |p: &Panel| {
             let s = views::size(st, &sh, cx.ctx, &p.what);
@@ -616,6 +803,9 @@ impl Overlay {
         for (_, s) in &self.bar {
             s.page.levels(v, time);
         }
+        if let Some(s) = self.stage.as_ref().filter(|s| s.2) {
+            let _ = s.1.set(v, time);
+        }
     }
     pub fn has_wave(&self) -> bool {
         self.bar.iter().any(|b| self.side.shows(b.0) && b.1.page.has_wave())
@@ -666,6 +856,12 @@ impl Overlay {
             self.alone = alone;
         }
         let time = self.carry(st, motion, from, |i| Some(side.shows(i)).filter(|on| *on != was.shows(i)));
+        if let Some(h) = &self.floor {
+            let _ = h.show(side == Side::Here, motion.popover());
+        }
+        if let Some((_, s, _)) = self.stage.as_ref().filter(|s| s.2) {
+            let _ = s.show(side == Side::Here, motion.popover());
+        }
         if side == Side::Gone {
             // Gone from the screen altogether, so the system can hand it to the video or the game.
             self.hide_at = Some(Instant::now() + time + Duration::from_millis(60));

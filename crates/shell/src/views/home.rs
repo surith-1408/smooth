@@ -63,7 +63,9 @@ pub fn draw(ui: &mut Ui) {
     let mut head = a.cut_top(50.0);
     a.cut_top(12.0);
     let set = head.cut_right(36.0);
-    ui.icon_button(set.center(34.0, 34.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General)));
+    ui.icon_button(set.center(34.0, 34.0), g::SETTINGS, tr("Windows settings"), Act::Url("ms-settings:".into())).tip = Some(tr("Windows settings").into());
+    let own = head.cut_right(34.0);
+    ui.icon_button(own.center(34.0, 34.0), g::BRUSH, tr("Smooth settings"), Act::Open(What::Settings(Page::General))).tip = Some(tr("Smooth settings").into());
     if let Some(r) = st.update.newer() {
         let b = head.cut_right(36.0).center(30.0, 30.0);
         ui.p.fill(b, 15.0, c.accent.alpha(0.18));
@@ -128,13 +130,24 @@ pub fn draw(ui: &mut Ui) {
     }
 }
 
-fn media(ui: &mut Ui, r: Rect) {
+/// One dot for each app that plays something, the one shown here filled.
+pub fn players(ui: &mut Ui, r: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let Some(t) = st.track.as_ref().filter(|t| t.sources > 1) else { return };
+    let n = t.sources.min(6);
+    for i in 0..n {
+        let on = i == t.source.min(n - 1);
+        ui.p.circle(r.cx() + (i as f32 - (n - 1) as f32 / 2.0) * 7.0, r.cy(), if on { 1.9 } else { 1.5 }, if on { c.text } else { c.faint });
+    }
+}
+pub fn media(ui: &mut Ui, r: Rect) {
     let (st, c) = (ui.st, ui.c);
     let Some(t) = &st.track else { return };
     let tint = music_color(st);
     ui.p.fill_gradient(r, 18.0, &[(0.0, tint.alpha(0.26)), (1.0, tint.alpha(0.07))], true);
     let mut a = r.inset(12.0, 12.0);
     let cover = a.cut_left(92.0);
+    ui.spot(cover, tr("Open the player"), 13.0, Act::Player);
     match &st.cover {
         Some(k) => ui.p.image(&k.1, cover, 13.0, 1.0),
         None => {
@@ -144,10 +157,23 @@ fn media(ui: &mut Ui, r: Rect) {
     }
     a.cut_left(14.0);
     let mut top = a.cut_top(40.0);
+    if t.can_shuffle {
+        // Only where the player lets others change it.
+        let b = top.cut_right(30.0);
+        let b = rect(b.x, b.y, 28.0, 28.0);
+        ui.p.icon(g::SHUFFLE, b, 14.0, if t.shuffle { tint.mix(c.text, 0.3) } else { c.dim });
+        if t.shuffle {
+            ui.p.circle(b.cx(), b.bottom() - 2.0, 1.6, tint.mix(c.text, 0.3));
+        }
+        let s = ui.spot(b, tr("Shuffle"), 14.0, Act::Media(smooth_platform::media::Cmd::Shuffle(!t.shuffle)));
+        s.role = Role::Toggle(t.shuffle);
+        s.tip = Some(tr("Shuffle").into());
+    }
     if t.sources > 1 {
         let b = top.cut_right(30.0);
-        ui.icon_button(rect(b.x, b.y, 28.0, 28.0), g::CAST, tr("Another player"), Act::Media(smooth_platform::media::Cmd::Other));
+        ui.icon_button(rect(b.x, b.y, 28.0, 28.0), g::CAST, tr("Another player"), Act::Media(smooth_platform::media::Cmd::Other(false))).tip = Some(tr("Another player").into());
     }
+    ui.spot(rect(top.x - 6.0, top.y - 3.0, top.w + 6.0, 43.0), tr("Open the player"), 9.0, Act::Player).detail = t.title.clone();
     ui.text(&t.title, rect(top.x, top.y, top.w, 21.0), 14.5, 600, c.text);
     ui.text(if t.artist.is_empty() { tr("Unknown artist") } else { &t.artist }, rect(top.x, top.y + 20.0, top.w, 18.0), 12.5, 400, c.dim);
     let mut keys = a.cut_bottom(32.0);
@@ -169,6 +195,7 @@ fn media(ui: &mut Ui, r: Rect) {
         ui.text(&countdown(now as i64), keys.cut_left(w), 11.5, 400, c.dim);
         ui.right(&countdown(t.duration as i64), keys.cut_right(w), 11.5, 400, c.dim);
     }
+    players(ui, rect(r.x, r.bottom() - 9.0, r.w, 5.0));
     let m = keys.center(128.0, 32.0);
     use smooth_platform::media::Cmd;
     let [p, k, n] = [0.0, 48.0, 96.0].map(|x| rect(m.x + x, m.y, 32.0, 32.0));

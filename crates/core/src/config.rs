@@ -5,6 +5,11 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
 
+/// In place of an accent colour: the one of Windows.
+pub const WINDOWS: &str = "windows";
+/// The one of the album cover while music plays, otherwise that of the wallpaper.
+pub const MUSIC: &str = "music";
+
 macro_rules! choice {
     ($(#[$m:meta])* $n:ident { $($v:ident),+ }) => {
         $(#[$m])*
@@ -42,6 +47,22 @@ choice!(
 );
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(Theme { Dark, Light, Auto });
+choice!(
+    /// What fills the strip of the bar when a window comes up to it: that window below frosted glass, the wallpaper, or nothing.
+    Behind { Windows, Wallpaper, Nothing }
+);
+choice!(
+    /// What moves along the bar to music.
+    Show { Waves, Bars, Both, Off }
+);
+choice!(
+    /// Where its colours come from: the album cover, with the windows, and with the wallpaper too.
+    Mix { All, Windows, Album }
+);
+choice!(
+    /// What a beat does to the waves: they swing to the other side, or swell and sink back.
+    Beat { Swing, Pulse }
+);
 choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
@@ -147,13 +168,23 @@ pub struct Look {
     pub glass: Glass,
     /// 0.3 (clear) – 0.95 (nearly solid).
     pub tint: f32,
-    /// `#rrggbb`; empty follows the wallpaper.
+    /// `#rrggbb`, `WINDOWS` or `MUSIC`; empty follows the wallpaper.
     pub accent: String,
     pub font: String,
     pub style: MotionStyle,
     pub speed: MotionSpeed,
     pub marquee: bool,
     pub album_colour: bool,
+    pub behind: Behind,
+    pub music: Show,
+    /// A glow around the islands as well.
+    pub music_halo: bool,
+    /// It can be seen through the islands.
+    pub music_through: bool,
+    pub music_colours: Mix,
+    pub music_beat: Beat,
+    /// How far it moves, 0–1.
+    pub music_swing: f32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -167,6 +198,8 @@ pub struct Bar {
     pub reserve_space: bool,
     pub magnify: bool,
     pub labels: bool,
+    /// A small card while the pointer rests on an island.
+    pub peek: bool,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
     pub hidden_apps: Vec<String>,
@@ -277,6 +310,13 @@ impl Default for Look {
             speed: MotionSpeed::Normal,
             marquee: true,
             album_colour: true,
+            behind: Behind::Windows,
+            music: Show::Waves,
+            music_halo: false,
+            music_through: true,
+            music_colours: Mix::All,
+            music_beat: Beat::Swing,
+            music_swing: 0.8,
         }
     }
 }
@@ -291,6 +331,7 @@ impl Default for Bar {
             reserve_space: true,
             magnify: true,
             labels: true,
+            peek: true,
             pins: None,
             hidden_apps: vec![],
             icons: BTreeMap::new(),
@@ -387,7 +428,9 @@ impl Config {
             }
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
-        if !self.look.accent.is_empty() && Color::parse(&self.look.accent).is_none() {
+        self.look.music_swing = if self.look.music_swing.is_finite() { self.look.music_swing.clamp(0.0, 1.0) } else { 0.8 };
+        let a = self.look.accent.as_str();
+        if !["", WINDOWS, MUSIC].contains(&a) && Color::parse(a).is_none() {
             self.look.accent.clear();
         }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
@@ -445,5 +488,8 @@ mod tests {
     fn values_are_clamped() {
         let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");
         assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "", 2));
+        for good in ["", WINDOWS, MUSIC, "#7aa2f7"] {
+            assert_eq!(Config::parse(&format!("[look]\naccent = \"{good}\"\n")).look.accent, good);
+        }
     }
 }
