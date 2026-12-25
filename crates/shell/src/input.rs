@@ -235,6 +235,36 @@ impl App {
     fn drop_window(&mut self) {
         self.dirty |= topic::VIEW;
         let Some((win, to)) = self.shown.cargo.take().and_then(|c| Some((c.win, c.to?))) else { return };
+        if to.half && !self.run.hands_off && wins::arranges() && wins::prepare(win, &to) {
+            // Windows does it, so that it belongs to its own split screen.
+            wins::front(win);
+            self.snapping = Some((win, to, 0, Instant::now()));
+            self.later(Tick::Settle, 140);
+            return;
+        }
+        self.place(win, to);
+    }
+    /// See whether Windows has put the window on its side, and ask for it again or do it ourselves.
+    pub fn snap(&mut self) {
+        let Some((win, to, tries, since)) = self.snapping.take() else { return };
+        if !wins::exists(win) || wins::arranged(win, &to) {
+            return self.after(Tick::Windows, 50);
+        }
+        // From the other side it takes two steps. Windows that run as administrator do not hear us.
+        if tries >= 3 || since.elapsed() > Duration::from_secs(3) {
+            return self.place(win, to);
+        }
+        // Another key that is still down would make something else of it.
+        let ready = !keys::busy() && wins::root_owner(wins::foreground()) == wins::root_owner(win);
+        if ready {
+            keys::snap(to.left);
+        } else {
+            wins::front(win);
+        }
+        self.snapping = Some((win, to, tries + ready as u8, since));
+        self.later(Tick::Settle, if ready { 380 } else { 80 });
+    }
+    fn place(&mut self, win: isize, to: wins::Landing) {
         if wins::move_to(win, &to) {
             if !self.run.hands_off {
                 wins::front(win);

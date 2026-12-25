@@ -14,6 +14,7 @@ use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Storage::EnhancedStorage::*;
 use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Accessibility::*;
@@ -226,8 +227,9 @@ pub struct Landing {
     /// Its real place, which includes the invisible edges that are there to be grabbed.
     place: Rect,
     maximized: bool,
-    /// It takes half of the screen.
+    /// It takes half of the screen, and whether that is the left one.
     pub half: bool,
+    pub left: bool,
 }
 fn from(r: RECT) -> Rect {
     rect(r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32)
@@ -272,7 +274,7 @@ pub fn landing(h: isize, x: i32, y: i32) -> Option<Landing> {
             place = from(r);
             if r == old.rcMonitor {
                 let all = from(new.rcMonitor);
-                return (was != to).then_some(Landing { monitor: id_of(to), seen: all, place: all, maximized, half: false });
+                return (was != to).then_some(Landing { monitor: id_of(to), seen: all, place: all, maximized, half: false, left: false });
             }
             let mut q = RECT::default();
             if DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32).is_ok() {
@@ -284,7 +286,39 @@ pub fn landing(h: isize, x: i32, y: i32) -> Option<Landing> {
         let seen = half.unwrap_or_else(|| land(((place.w - l - r) * k, (place.h - t - b) * k), (x as f32, y as f32), work));
         let place = rect(seen.x - l * k, seen.y - t * k, seen.w + (l + r) * k, seen.h + (t + b) * k);
         let maximized = half.is_none() && (maximized || snap == Some(Snap::Whole));
-        Some(Landing { monitor: id_of(to), seen: if maximized { work } else { seen }, place, maximized, half: half.is_some() })
+        Some(Landing { monitor: id_of(to), seen: if maximized { work } else { seen }, place, maximized, half: half.is_some(), left: half.is_some_and(|r| r.x == work.x) })
+    }
+}
+/// Does Windows arrange windows side by side here, or has the user switched that off?
+pub fn arranges() -> bool {
+    let mut on = BOOL(0);
+    unsafe { SystemParametersInfoW(SPI_GETWINARRANGING, 0, Some(&mut on as *mut _ as _), Default::default()).is_ok() && on.as_bool() }
+}
+/// Has Windows itself put it on this side of the screen?
+pub fn arranged(h: isize, l: &Landing) -> bool {
+    unsafe {
+        // Not in any header or library, says its documentation.
+        let Some(f) = GetModuleHandleW(w!("user32.dll")).ok().and_then(|m| GetProcAddress(m, s!("IsWindowArranged"))) else { return false };
+        let f: unsafe extern "system" fn(HWND) -> BOOL = std::mem::transmute(f);
+        let mut q = RECT::default();
+        if !f(hwnd(h)).as_bool() || DwmGetWindowAttribute(hwnd(h), DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32).is_err() {
+            return false;
+        }
+        // Next to another one it may get more or less than half.
+        let q = from(q);
+        const NEAR: f32 = 14.0;
+        let (a, b) = if l.left { (q.x, l.seen.x) } else { (q.right(), l.seen.right()) };
+        (a - b).abs() < NEAR && (q.y - l.seen.y).abs() < NEAR && (q.bottom() - l.seen.bottom()).abs() < NEAR && q.w < l.seen.w * 1.8
+    }
+}
+/// Bring it to where Windows can put it on a side of the right screen. `false`: it cannot be moved.
+pub fn prepare(h: isize, l: &Landing) -> bool {
+    unsafe {
+        let w = hwnd(h);
+        if id_of(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST)) != l.monitor {
+            return move_to(h, l);
+        }
+        !IsIconic(w).as_bool() || ShowWindowAsync(w, SW_RESTORE).as_bool()
     }
 }
 /// How wide the invisible edges of a window are can only be told once it is no longer maximised. So look again a moment

@@ -172,6 +172,8 @@ pub struct App {
     pub recent: Vec<isize>,
     /// A window that was just given half of a screen.
     pub settling: Option<(isize, wins::Landing)>,
+    /// A window Windows is asked to put on a side, how often it was, and since when.
+    pub snapping: Option<(isize, wins::Landing, u8, Instant)>,
     walls: HashMap<isize, Rc<Bitmap>>,
     /// How often to look soon again at what is above the bar: things are still moving.
     floor_soon: u8,
@@ -322,6 +324,7 @@ impl App {
             passing: None,
             recent: vec![],
             settling: None,
+            snapping: None,
             active: false,
             tray_menu: None,
             covered: vec![],
@@ -679,6 +682,7 @@ impl App {
                 }
             }
             Tick::Curtain => self.screens.iter_mut().for_each(|s| s.strike()),
+            Tick::Settle if self.snapping.is_some() => self.snap(),
             Tick::Settle => {
                 if let Some((h, l)) = self.settling.take() {
                     wins::settle(h, &l);

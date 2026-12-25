@@ -31,6 +31,7 @@ The first version of this fork. It has all of Smooth 0.4.1, what was added to th
 - Each window in the switcher has a button that closes it, and the others stay.
 - Drag a window out of the switcher to the left or right edge of the screen and it takes that half; at the top it takes all of it.
   It works for the pictures above the bar too.
+  Windows' own split screen does this, so it suggests a second window and both can be resized together.
 - The window switcher is wide rather than square, and each picture has the shape of its window.
 - The icon under the pointer stands out: those next to it hardly grow any more.
 - When several apps play something, swipe sideways over the music with two fingers, or pull it aside with the mouse, to go from one to the
