@@ -533,6 +533,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         can_prev: true,
         can_seek: true,
         can_shuffle: true,
+        source: 0,
         shuffle: true,
         sources: 2,
     });

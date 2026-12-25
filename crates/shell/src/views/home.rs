@@ -130,6 +130,16 @@ pub fn draw(ui: &mut Ui) {
     }
 }
 
+/// One dot for each app that plays something, the one shown here filled.
+pub fn players(ui: &mut Ui, r: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let Some(t) = st.track.as_ref().filter(|t| t.sources > 1) else { return };
+    let n = t.sources.min(6);
+    for i in 0..n {
+        let on = i == t.source.min(n - 1);
+        ui.p.circle(r.cx() + (i as f32 - (n - 1) as f32 / 2.0) * 7.0, r.cy(), if on { 1.9 } else { 1.5 }, if on { c.text } else { c.faint });
+    }
+}
 pub fn media(ui: &mut Ui, r: Rect) {
     let (st, c) = (ui.st, ui.c);
     let Some(t) = &st.track else { return };
@@ -161,7 +171,7 @@ pub fn media(ui: &mut Ui, r: Rect) {
     }
     if t.sources > 1 {
         let b = top.cut_right(30.0);
-        ui.icon_button(rect(b.x, b.y, 28.0, 28.0), g::CAST, tr("Another player"), Act::Media(smooth_platform::media::Cmd::Other));
+        ui.icon_button(rect(b.x, b.y, 28.0, 28.0), g::CAST, tr("Another player"), Act::Media(smooth_platform::media::Cmd::Other(false))).tip = Some(tr("Another player").into());
     }
     ui.spot(rect(top.x - 6.0, top.y - 3.0, top.w + 6.0, 43.0), tr("Open the player"), 9.0, Act::Player).detail = t.title.clone();
     ui.text(&t.title, rect(top.x, top.y, top.w, 21.0), 14.5, 600, c.text);
@@ -185,6 +195,7 @@ pub fn media(ui: &mut Ui, r: Rect) {
         ui.text(&countdown(now as i64), keys.cut_left(w), 11.5, 400, c.dim);
         ui.right(&countdown(t.duration as i64), keys.cut_right(w), 11.5, 400, c.dim);
     }
+    players(ui, rect(r.x, r.bottom() - 9.0, r.w, 5.0));
     let m = keys.center(128.0, 32.0);
     use smooth_platform::media::Cmd;
     let [p, k, n] = [0.0, 48.0, 96.0].map(|x| rect(m.x + x, m.y, 32.0, 32.0));

@@ -79,6 +79,10 @@ pub fn draw(ui: &mut Ui, i: Island) {
         // Without words on it, it says them when pointed at.
         s.tip = (i == Island::Ai && st.cfg.ai.detail == Detail::Rings).then(|| s.detail.clone());
     }
+    if i == Island::Pill && st.pill() == Pill::Media {
+        let a = ui.p.area();
+        super::home::players(ui, rect(a.x, a.bottom() - 6.0, a.w, 4.0));
+    }
     island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h }, st, ctx, i);
 }
 

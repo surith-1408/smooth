@@ -49,6 +49,7 @@ const ISLAND_DRAG: f32 = 9.0;
 const TAKE_DRAG: f32 = 6.0;
 /// A click on a preview may be a hurried one.
 const WINDOW_DRAG: f32 = 14.0;
+const SWIPE_DRAG: f32 = 36.0;
 /// How far one notch of the wheel scrolls.
 const NOTCH: f32 = 92.0;
 
@@ -76,6 +77,7 @@ impl App {
             // Letting go ourselves also reports this, perhaps after the next press.
             Ev::Lost if !win::captured() => self.let_go(),
             Ev::Wheel(h, d, x, y) => self.wheel(h, d, x, y),
+            Ev::Swipe(h, d, x, y) => self.swipe(h, d, x, y),
             Ev::Key(k) => self.key_down(k),
             Ev::Char(c) => self.typed(c),
             _ => {}
@@ -159,6 +161,15 @@ impl App {
                         let grip = ((px - r.x) / r.w * w, (py - r.y) / r.h * h);
                         self.shown.cargo = Some(Cargo { win, at: self.last, grip, home: Rect::default(), to: None });
                         self.haul();
+                    }
+                    // The same with the mouse: take the music and pull it aside.
+                    (Slot::Bar(Island::Pill), None) if (x - px).abs() > SWIPE_DRAG && self.shown.panel.as_ref().is_none_or(|_| self.soft) && self.st.pill() == Pill::Media => {
+                        let (place, back) = (*place, x > *px);
+                        self.squeeze(n, Slot::Bar(Island::Pill), false);
+                        self.feel(n, Slot::Bar(Island::Pill), place, None);
+                        self.grab = Grab::None;
+                        win::capture(None);
+                        self.other_player(back);
                     }
                     (Slot::Pop, None) if far > WINDOW_DRAG && matches!(self.panel(), Some(What::Windows(_))) => {
                         let (place, px, py) = (*place, *px, *py);
@@ -654,6 +665,21 @@ impl App {
         self.hover = None;
         self.point(n, Some((x, y)));
         self.point_clip();
+    }
+    /// Sideways over the music: go to another app that plays something.
+    fn swipe(&mut self, h: isize, delta: i32, x: i32, y: i32) {
+        let Some(n) = self.index(h) else { return };
+        let (x, y) = self.screens[n].point(x, y);
+        let on = self.screens[n].hit(&self.st, x, y).and_then(|(s, _)| self.screens[n].surface(s)).map(|s| s.what.clone());
+        let music = matches!(on, Some(What::Home | What::Peek(Peek::Media))) || on == Some(What::Island(Island::Pill)) && self.st.pill() == Pill::Media;
+        if music && swiped(&mut self.swiped, delta, Instant::now()) {
+            self.other_player(delta < 0);
+        }
+    }
+    fn other_player(&mut self, back: bool) {
+        if self.st.track.as_ref().is_some_and(|t| t.sources > 1) {
+            let _ = self.to.media.send(smooth_platform::media::Cmd::Other(back));
+        }
     }
     /// Louder or quieter, and show how much.
     pub fn volume(&mut self, steps: i32) {
@@ -1242,6 +1268,26 @@ fn first_tray<'a>(mut spots: impl Iterator<Item = (Place, &'a Act)>) -> Option<P
     spots.find_map(|(p, a)| matches!(a, Act::Tray(_)).then_some(p))
 }
 
+/// Whether this step completes a swipe. A touchpad sends many small ones and goes on for a while after the fingers have
+/// left it, and all of that is one swipe.
+fn swiped((sum, last): &mut (i32, Option<Instant>), delta: i32, now: Instant) -> bool {
+    const PAUSE: Duration = Duration::from_millis(180);
+    let fresh = last.is_none_or(|t| now.duration_since(t) > PAUSE);
+    *last = Some(now);
+    if fresh {
+        *sum = 0;
+    } else if *sum == i32::MAX {
+        // Done already; this is what is left of it.
+        return false;
+    }
+    *sum += delta;
+    let done = sum.abs() >= 60;
+    if done {
+        *sum = i32::MAX;
+    }
+    done
+}
+
 fn pointer_moved(origin: &mut Option<(i32, i32)>, at: (i32, i32)) -> bool {
     match *origin {
         Some(start) if (at.0 - start.0).abs().max((at.1 - start.1).abs()) <= 4 => false,
@@ -1265,6 +1311,17 @@ mod tests {
         assert_eq!(first_tray(controls.into_iter().chain(icons)), Some(Place::Chrome(1)));
     }
 
+    #[test]
+    fn one_swipe_goes_one_further() {
+        let (mut s, t) = ((0, None), Instant::now());
+        let at = |ms: u64| t + Duration::from_millis(ms);
+        // Fingers, then what the touchpad adds by itself.
+        let n = (0..60).filter(|i| swiped(&mut s, 12, at(i * 12))).count();
+        assert_eq!(n, 1);
+        assert!(swiped(&mut s, -120, at(1200)), "a tilting wheel does it in one step");
+        assert!(!swiped(&mut s, -20, at(1210)) && !swiped(&mut s, 20, at(2000)) && !swiped(&mut s, 20, at(2010)));
+        assert!(swiped(&mut s, 20, at(2020)));
+    }
     #[test]
     fn switcher_ignores_still_cursor_until_it_moves() {
         let mut origin = Some((500, 300));

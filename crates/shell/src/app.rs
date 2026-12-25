@@ -187,6 +187,8 @@ pub struct App {
     pub switch_cursor: Option<(i32, i32)>,
     /// Parts of a wheel step not used yet.
     pub turned: i32,
+    /// The same sideways, and when the last of it came.
+    pub swiped: (i32, Option<Instant>),
     pub grab: crate::input::Grab,
     pub focus_tray: bool,
     pub focus: Option<(isize, Slot, Place)>,
@@ -295,6 +297,7 @@ impl App {
             last: (0, 0),
             switch_cursor: None,
             turned: 0,
+            swiped: (0, None),
             grab: crate::input::Grab::None,
             focus_tray: false,
             focus: None,

@@ -28,8 +28,9 @@ pub struct Track {
     pub can_seek: bool,
     pub can_shuffle: bool,
     pub shuffle: bool,
-    /// How many apps offer something to play.
+    /// How many apps offer something to play, and which of them this is.
     pub sources: usize,
+    pub source: usize,
 }
 impl Track {
     pub fn now(&self) -> f64 {
@@ -48,8 +49,8 @@ impl PartialEq for Track {
             (a, b) => a.is_none() && b.is_none(),
         };
         same_cover
-            && (&self.app, &self.title, &self.artist, self.playing, self.duration, self.can_next, self.can_prev, self.can_seek, self.can_shuffle, self.shuffle, self.sources)
-                == (&o.app, &o.title, &o.artist, o.playing, o.duration, o.can_next, o.can_prev, o.can_seek, o.can_shuffle, o.shuffle, o.sources)
+            && (&self.app, &self.title, &self.artist, self.playing, self.duration, self.can_next, self.can_prev, self.can_seek, self.can_shuffle, self.shuffle, (self.sources, self.source))
+                == (&o.app, &o.title, &o.artist, o.playing, o.duration, o.can_next, o.can_prev, o.can_seek, o.can_shuffle, o.shuffle, (o.sources, o.source))
             && (self.now() - o.now()).abs() < 1.5
     }
 }
@@ -67,8 +68,8 @@ pub enum Cmd {
     Prev,
     Seek(f64),
     Shuffle(bool),
-    /// Follow the next app that has something to play.
-    Other,
+    /// Follow the next app that has something to play, or the one before.
+    Other(bool),
 }
 
 const TICKS: f64 = 1e7;
@@ -116,7 +117,7 @@ impl Drop for Watch {
     }
 }
 
-fn read(s: &Session, song: &(String, String, Option<Arc<Pixels>>), sources: usize) -> Result<Track> {
+fn read(s: &Session, song: &(String, String, Option<Arc<Pixels>>), (source, sources): (usize, usize)) -> Result<Track> {
     let i = s.GetPlaybackInfo()?;
     let c = i.Controls()?;
     let t = s.GetTimelineProperties()?;
@@ -141,7 +142,19 @@ fn read(s: &Session, song: &(String, String, Option<Arc<Pixels>>), sources: usiz
         can_shuffle: c.IsShuffleEnabled().unwrap_or(false),
         shuffle: i.IsShuffleActive().and_then(|v| v.Value()).unwrap_or(false),
         sources,
+        source,
     })
+}
+
+/// Which app, and which of those that share its name.
+type Name = (String, usize);
+fn named(ids: impl Iterator<Item = String>) -> Vec<Name> {
+    let mut out: Vec<Name> = vec![];
+    for id in ids {
+        let n = out.iter().filter(|o| o.0 == id).count();
+        out.push((id, n));
+    }
+    out
 }
 
 pub fn start(post: Post<Option<Track>>) -> Sender<Cmd> {
@@ -160,19 +173,22 @@ pub fn start(post: Post<Option<Track>>) -> Sender<Cmd> {
             Ok(())
         }));
         let mut watch: Option<Watch> = None;
-        let mut picked: Option<String> = None;
+        let mut picked: Option<Name> = None;
         let mut song = (String::new(), String::new(), None);
         let mut last: Option<Track> = None;
         let mut cmd = Cmd::Sessions;
         loop {
             let all: Vec<Session> = m.GetSessions().map(|v| v.into_iter().collect()).unwrap_or_default();
-            let name = |s: &Session| s.SourceAppUserModelId().map(|h| h.to_string()).unwrap_or_default();
-            if cmd == Cmd::Other && all.len() > 1 {
-                let at = watch.as_ref().and_then(|w| all.iter().position(|s| name(s) == name(&w.session))).unwrap_or(0);
-                picked = Some(name(&all[(at + 1) % all.len()]));
+            // Windows lists them by what was used last. Going through them needs an order that stays.
+            let names = named(all.iter().map(|s| s.SourceAppUserModelId().map(|h| h.to_string()).unwrap_or_default()));
+            let mut order: Vec<usize> = (0..all.len()).collect();
+            order.sort_by_key(|i| &names[*i]);
+            if let (Cmd::Other(back), true) = (cmd, all.len() > 1) {
+                let at = watch.as_ref().and_then(|w| order.iter().position(|i| all[*i] == w.session)).or_else(|| order.iter().position(|i| Some(&names[*i]) == picked.as_ref())).unwrap_or(0);
+                picked = Some(names[order[(at + if back { all.len() - 1 } else { 1 }) % all.len()]].clone());
             }
-            if matches!(cmd, Cmd::Sessions | Cmd::Other) || watch.is_none() {
-                let chosen = picked.as_ref().and_then(|p| all.iter().find(|s| name(s) == *p).cloned()).or_else(|| m.GetCurrentSession().ok());
+            if matches!(cmd, Cmd::Sessions | Cmd::Other(_)) || watch.is_none() {
+                let chosen = picked.as_ref().and_then(|p| names.iter().position(|n| n == p)).map(|i| all[i].clone()).or_else(|| m.GetCurrentSession().ok());
                 let same = matches!((&watch, &chosen), (Some(w), Some(c)) if w.session == *c);
                 if !same {
                     watch = chosen.and_then(|c| Watch::new(c, &own).ok());
@@ -204,7 +220,8 @@ pub fn start(post: Post<Option<Track>>) -> Sender<Cmd> {
             } else {
                 song = Default::default();
             }
-            let now = watch.as_ref().and_then(|w| read(&w.session, &song, all.len()).ok()).filter(|t| !t.title.is_empty());
+            let place = |w: &Watch| order.iter().position(|i| all[*i] == w.session).unwrap_or(0);
+            let now = watch.as_ref().and_then(|w| read(&w.session, &song, (place(w), all.len())).ok()).filter(|t| !t.title.is_empty());
             if now != last {
                 last = now.clone();
                 post(now);
@@ -223,4 +240,14 @@ pub fn start(post: Post<Option<Track>>) -> Sender<Cmd> {
         }
     });
     tx
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn two_players_of_one_app_are_two() {
+        let v = named(["Browser", "Music", "Browser"].map(String::from).into_iter());
+        assert_eq!(v, [("Browser".into(), 0), ("Music".into(), 0), ("Browser".into(), 1)]);
+    }
 }

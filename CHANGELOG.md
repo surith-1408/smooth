@@ -25,6 +25,8 @@ The first version of this fork. It has all of Smooth 0.4.1, what was added to th
   It works for the pictures above the bar too.
 - The window switcher is wide rather than square, and each picture has the shape of its window.
 - The icon under the pointer stands out: those next to it hardly grow any more.
+- When several apps play something, swipe sideways over the music with two fingers, or pull it aside with the mouse, to go from one to the
+  next. Dots show how many there are.
 - A button for shuffle next to the title of what is playing, where the player allows it.
 - A click on the cover or the title of what is playing goes to the program that plays it.
 - Windows seem to go on behind the bar: where one comes up to it, the strip shows it as if below frosted glass, without covering any of it.
