@@ -1,6 +1,6 @@
 //! The mouse and the keyboard.
 use crate::acts::At;
-use crate::app::{App, Tick};
+use crate::app::{App, Snapping, Tick};
 use crate::overlay::{Cargo, Panel, Side, Slot};
 use crate::state::*;
 use crate::surface::{Place, Poke};
@@ -242,7 +242,7 @@ impl App {
         if to.zone.is_some() && !self.run.hands_off && wins::arranges() && wins::prepare(win, &to) {
             // Windows does it, so that it belongs to its own split screen.
             wins::front(win);
-            self.snapping = Some((win, to, 0, Instant::now()));
+            self.snapping = Some(Snapping::new(win, to));
             self.later(Tick::Settle, 140);
             return;
         }
@@ -250,10 +250,20 @@ impl App {
     }
     /// See whether Windows has put the window where it should be, and ask for it again or do it ourselves.
     pub fn snap(&mut self) {
-        let Some((win, to, tries, since)) = self.snapping.take() else { return };
+        let Some(mut s) = self.snapping.take() else { return };
+        let (win, to) = (s.win, s.to);
         let Some(zone) = to.zone.filter(|_| wins::exists(win)) else { return };
-        let now = wins::arranged(win, &to);
-        let next = zone.keys(now);
+        // It slides there, faster or slower. Judge it only when it has come to rest, or one would press a key too many.
+        let at = (wins::frame(win), wins::arranged(win, &to));
+        s.still = if at == s.at { s.still + 1 } else { 0 };
+        let moved = at != s.asked;
+        s.at = at;
+        if s.still < 2 || !moved && s.waits > 0 {
+            s.waits = s.waits.saturating_sub(1);
+            self.snapping = Some(s);
+            return self.later(Tick::Settle, 60);
+        }
+        let next = zone.keys(at.1);
         if next.is_empty() {
             if to.exact {
                 // It begins as the nearest one Windows has a key for. Its size may still change, and Windows counts it as arranged.
@@ -263,19 +273,19 @@ impl App {
             return self.after(Tick::Windows, 50);
         }
         // Windows that run as administrator do not hear us.
-        if tries >= 5 || since.elapsed() > Duration::from_secs(4) {
+        if s.tries >= 6 || s.since.elapsed() > Duration::from_secs(6) {
             // One that cannot get so small is better where Windows has it than hanging over the edge.
-            return if now.is_some() { self.after(Tick::Windows, 50) } else { self.place(win, to) };
+            return if at.1.is_some() { self.after(Tick::Windows, 50) } else { self.place(win, to) };
         }
         // Another key that is still down would make something else of it.
-        let ready = !keys::busy() && wins::root_owner(wins::foreground()) == wins::root_owner(win);
-        if ready {
+        if !keys::busy() && wins::root_owner(wins::foreground()) == wins::root_owner(win) {
             keys::snap(&next);
+            (s.tries, s.asked, s.still, s.waits) = (s.tries + 1, at, 0, 12);
         } else {
             wins::front(win);
         }
-        self.snapping = Some((win, to, tries + ready as u8, since));
-        self.later(Tick::Settle, if ready { 380 } else { 80 });
+        self.snapping = Some(s);
+        self.later(Tick::Settle, 80);
     }
     fn place(&mut self, win: isize, to: wins::Landing) {
         if wins::move_to(win, &to) {

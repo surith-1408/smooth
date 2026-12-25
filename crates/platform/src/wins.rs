@@ -325,7 +325,7 @@ pub fn arranged(h: isize, l: &Landing) -> Option<(Side, High)> {
     }
 }
 /// What is to be seen of a window.
-fn frame(h: isize) -> Option<Rect> {
+pub fn frame(h: isize) -> Option<Rect> {
     let mut q = RECT::default();
     unsafe { DwmGetWindowAttribute(hwnd(h), DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32).ok()? };
     Some(from(q))

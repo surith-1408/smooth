@@ -34,6 +34,28 @@ use windows::core::Result;
 use windows::Win32::System::WinRT::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+/// Where a window is, and what Windows has made of it.
+type Standing = (Option<smooth_core::Rect>, Option<(smooth_core::layout::Side, smooth_core::layout::High)>);
+/// A window Windows is asked to put on a part of the screen.
+pub struct Snapping {
+    pub win: isize,
+    pub to: wins::Landing,
+    /// How often it was asked, and since when.
+    pub tries: u8,
+    pub since: Instant,
+    /// Where it was at the last look, for how many looks, and where when it was asked.
+    pub at: Standing,
+    pub still: u8,
+    pub asked: Standing,
+    /// How many more looks it has to start moving.
+    pub waits: u8,
+}
+impl Snapping {
+    pub fn new(win: isize, to: wins::Landing) -> Snapping {
+        Snapping { win, to, tries: 0, since: Instant::now(), at: (None, None), still: 0, asked: (None, None), waits: 0 }
+    }
+}
+
 /// Things that happen at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
@@ -172,8 +194,7 @@ pub struct App {
     pub recent: Vec<isize>,
     /// A window that was just given half of a screen.
     pub settling: Option<(isize, wins::Landing)>,
-    /// A window Windows is asked to put on a side, how often it was, and since when.
-    pub snapping: Option<(isize, wins::Landing, u8, Instant)>,
+    pub snapping: Option<Snapping>,
     walls: HashMap<isize, Rc<Bitmap>>,
     /// How often to look soon again at what is above the bar: things are still moving.
     floor_soon: u8,
