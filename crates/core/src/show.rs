@@ -80,7 +80,7 @@ pub fn colours(s: &Sources) -> [Color; STOPS] {
         }
         let [mut l, mut a, mut b] = [0, 1, 2].map(|i| sum[i] / sum[3].max(1e-3));
         // Opposites make grey where they meet.
-        let k = (0.135 / a.hypot(b).max(0.02)).clamp(1.0, 2.6);
+        let k = (0.135 / a.hypot(b).max(0.01)).clamp(1.0, 6.0);
         (a, b) = (a * k, b * k);
         // On white a light line can hardly be seen.
         if !s.ground.is_empty() {

@@ -211,10 +211,10 @@ impl Glass {
         self.dress.borrow_mut().push(v);
         Ok(())
     }
-    /// Below everything that belongs to it.
+    /// Between its shadow and the glass.
     pub(crate) fn around(&self, v: &impl Interface) -> Result<()> {
         let v: Visual = v.cast()?;
-        self.root.Children()?.InsertAtBottom(&v)?;
+        self.root.Children()?.InsertAbove(&v, &self.shadow)?;
         self.dress.borrow_mut().push(v);
         Ok(())
     }

@@ -387,7 +387,7 @@ impl Overlay {
             ribbons: shapes.iter().filter(|_| waves).map(|(length, speed, level, at)| Ribbon { length: *length, speed: *speed, level: *level, at }).collect(),
             bars: matches!(kind, Kind::Bars | Kind::Both).then_some(Bars { parts: 12, strength: if waves { 0.5 } else { 0.9 }, high: &show::bar, by: &|part, k| show::moved_by(part, 12, k) }),
             halo: want.halo.then_some(if waves { 0.75 } else { 0.9 }),
-            through: want.through.then_some(0.34),
+            through: want.through.then_some(0.42),
             island: views::bar::PILL_H * self.scale,
         };
         let s = Show::new(&self.gfx, &plan, colours)?;
