@@ -218,6 +218,21 @@ fn rows(l: &mut List, p: Page) {
             );
             accent(l);
             l.field(tr("Typeface"), tr("Name of an installed font; empty for the system one"), Field::Font, "Segoe UI");
+            l.section(tr("While music plays"));
+            l.pick(
+                tr("Along the bar"),
+                tr("Moves to the music and is gone when it stops"),
+                picks!(cfg.look.music, look.music; tr("Waves") => Show::Waves, tr("Bars") => Show::Bars, tr("Both") => Show::Both, tr("Nothing") => Show::Off),
+            );
+            if cfg.look.music != Show::Off {
+                l.toggle(tr("Halo"), tr("The islands glow as well"), cfg.look.music_halo, |c| c.look.music_halo ^= true);
+                l.toggle(tr("See-through islands"), tr("It shows through them too, but dimmer"), cfg.look.music_through, |c| c.look.music_through ^= true);
+                l.pick(
+                    tr("Colours from"),
+                    tr("The album cover, the open windows and the wallpaper"),
+                    picks!(cfg.look.music_colours, look.music_colours; tr("All three") => Mix::All, tr("Album and windows") => Mix::Windows, tr("Album") => Mix::Album),
+                );
+            }
             l.section(tr("Motion"));
             l.pick(tr("Character"), "", picks!(cfg.look.style, look.style; tr("Springy") => MotionStyle::Springy, tr("Calm") => MotionStyle::Calm));
             l.pick(tr("Speed"), "", picks!(cfg.look.speed, look.speed; tr("Relaxed") => MotionSpeed::Relaxed, tr("Normal") => MotionSpeed::Normal, tr("Snappy") => MotionSpeed::Snappy));

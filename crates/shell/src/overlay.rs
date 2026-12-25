@@ -8,8 +8,10 @@ use crate::views;
 use crate::win;
 use smooth_compose::parts::{Floor, Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
+use smooth_compose::show::{Bars, Plan, Ribbon, Show};
 use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
-use smooth_core::config::{Edge, Island};
+use smooth_core::color::Color;
+use smooth_core::config::{Edge, Island, Show as Kind};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
 use smooth_platform::image::Pixels;
@@ -136,6 +138,17 @@ pub enum Slot {
 /// What was laid behind the bar: the picture, the parts of it, and whether it hides the outline above.
 type Ground = (Pixels, Vec<(i32, i32)>, bool);
 
+/// Everything that decides what the show looks like, except its colours.
+#[derive(Clone, Copy, PartialEq)]
+struct Stage {
+    kind: Kind,
+    halo: bool,
+    through: bool,
+    top: bool,
+    /// Pixels painted before the graphics device was replaced are gone.
+    device: u64,
+}
+
 pub struct Overlay {
     pub m: Monitor,
     pub scale: f32,
@@ -151,6 +164,9 @@ pub struct Overlay {
     floor: Option<Floor>,
     floor_was: Option<Floor>,
     floor_is: Option<Ground>,
+    /// What moves to music between those and the islands, what it was made for, and whether it is on.
+    stage: Option<(Stage, Show, bool)>,
+    stage_was: Option<Show>,
     panels: ContainerVisual,
     touch: Touch,
     style: GlassStyle,
@@ -221,6 +237,8 @@ impl Overlay {
             floor: None,
             floor_was: None,
             floor_is: None,
+            stage: None,
+            stage_was: None,
             panels,
             touch,
             style: GlassStyle::new(gfx, Backdrop::Solid, scale, Self::shadow(st))?,
@@ -332,6 +350,87 @@ impl Overlay {
         self.floor.is_some()
     }
 
+    /// How light it is behind the bar, from left to right, as far as anything was laid there.
+    pub fn ground(&self) -> Vec<f32> {
+        let Some((p, ..)) = &self.floor_is else { return vec![] };
+        p.bgra.as_chunks::<4>().0.iter().take(p.w as usize).map(|q| (q[0] as f32 + q[1] as f32 + q[2] as f32) / 765.0).collect()
+    }
+
+    fn stage_for(&self, st: &State) -> Stage {
+        let l = &st.cfg.look;
+        Stage { kind: l.music, halo: l.music_halo, through: l.music_through, top: st.cfg.bar.edge == Edge::Top, device: self.gfx.generation() }
+    }
+    pub fn performing(&self) -> bool {
+        self.stage.as_ref().is_some_and(|s| s.2)
+    }
+    /// Let the bar move to music, in the way the settings say.
+    pub fn perform(&mut self, st: &State, motion: Motion, colours: &[Color]) -> Result<()> {
+        let want = self.stage_for(st);
+        let time = motion.popover() * 3;
+        if let Some(s) = self.stage.as_mut().filter(|s| s.0 == want) {
+            if !std::mem::replace(&mut s.2, true) {
+                s.1.show(true, time)?;
+            }
+            return s.1.colours(colours, Duration::from_millis(900));
+        }
+        use smooth_core::show;
+        let (_, top, _, bottom) = self.strip_at(st);
+        let stops: Vec<f32> = (0..show::STOPS).map(show::stop).collect();
+        let shapes = show::RIBBONS.map(|r| (r.length, r.speed, r.level, move |x: f32| r.at(x)));
+        let kind = want.kind;
+        let waves = matches!(kind, Kind::Waves | Kind::Both);
+        let plan = Plan {
+            at: rect(0.0, (top - self.m.y) as f32, self.m.w as f32, (bottom - top) as f32),
+            scale: self.scale,
+            hangs: want.top,
+            stops: &stops,
+            ribbons: shapes.iter().filter(|_| waves).map(|(length, speed, level, at)| Ribbon { length: *length, speed: *speed, level: *level, at }).collect(),
+            bars: matches!(kind, Kind::Bars | Kind::Both).then_some(Bars { parts: 12, strength: if waves { 0.5 } else { 0.9 }, high: &show::bar, by: &|part, k| show::moved_by(part, 12, k) }),
+            halo: want.halo.then_some(if waves { 0.75 } else { 0.9 }),
+            through: want.through.then_some(0.34),
+            island: views::bar::PILL_H * self.scale,
+        };
+        let s = Show::new(&self.gfx, &plan, colours)?;
+        self.root.Children()?.InsertBelow(&s.visual, &self.bars)?;
+        s.set(&st.levels, Duration::ZERO)?;
+        s.show(true, time)?;
+        if let Some((_, old, _)) = self.stage.replace((want, s, true)) {
+            old.show(false, motion.popover())?;
+            if let Some(older) = self.stage_was.replace(old) {
+                self.root.Children()?.Remove(&older.visual)?;
+            }
+        }
+        self.dress(true)
+    }
+    /// Is it on, and as the settings want it?
+    pub fn performs(&self, st: &State) -> bool {
+        self.stage.as_ref().is_some_and(|s| s.2 && s.0 == self.stage_for(st))
+    }
+    /// The music has stopped. What there is stays until `strike`, in case it goes on.
+    pub fn rest(&mut self, motion: Motion) {
+        if let Some(s) = self.stage.as_mut().filter(|s| s.2) {
+            s.2 = false;
+            let _ = s.1.show(false, motion.popover() * 4);
+        }
+    }
+    /// Remove what cannot be seen any more, so that nothing moves for nobody.
+    pub fn strike(&mut self) {
+        let over = self.stage.take_if(|s| !s.2).map(|s| s.1);
+        if over.is_some() {
+            for (_, s) in &self.bar {
+                let _ = s.glass.undress();
+            }
+        }
+        for s in [over, self.stage_was.take()].into_iter().flatten() {
+            let _ = self.root.Children().and_then(|c| c.Remove(&s.visual));
+        }
+    }
+    /// The islands take part. `all`: also those that already did, in what was there before.
+    fn dress(&self, all: bool) -> Result<()> {
+        let Some((_, show, _)) = &self.stage else { return Ok(()) };
+        self.bar.iter().enumerate().filter(|(_, b)| all || !b.1.glass.dressed()).try_for_each(|(n, b)| show.dress(&b.1.glass, n))
+    }
+
     /// Keep maximised windows off the bar.
     pub fn reserve(&mut self, st: &State, on: bool) {
         if !on {
@@ -420,6 +519,7 @@ impl Overlay {
                 }
             }
         }
+        self.dress(false)?;
         for (i, s) in old {
             s.glass.pop_out(motion.popover())?;
             let c = self.carriers.iter().position(|c| c.0 == i).map(|k| self.carriers.remove(k).1);
@@ -687,6 +787,9 @@ impl Overlay {
         for (_, s) in &self.bar {
             s.page.levels(v, time);
         }
+        if let Some(s) = self.stage.as_ref().filter(|s| s.2) {
+            let _ = s.1.set(v, time);
+        }
     }
     pub fn has_wave(&self) -> bool {
         self.bar.iter().any(|b| self.side.shows(b.0) && b.1.page.has_wave())
@@ -739,6 +842,9 @@ impl Overlay {
         let time = self.carry(st, motion, from, |i| Some(side.shows(i)).filter(|on| *on != was.shows(i)));
         if let Some(h) = &self.floor {
             let _ = h.show(side == Side::Here, motion.popover());
+        }
+        if let Some((_, s, _)) = self.stage.as_ref().filter(|s| s.2) {
+            let _ = s.show(side == Side::Here, motion.popover());
         }
         if side == Side::Gone {
             // Gone from the screen altogether, so the system can hand it to the video or the game.

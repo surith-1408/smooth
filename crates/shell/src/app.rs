@@ -11,7 +11,7 @@ use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, Behind, Config, Edge, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, Theme};
+use smooth_core::config::{Agents, Behind, Config, Edge, Glass, Hide, Island, Lang, Mix, MotionSpeed, MotionStyle, Seat, Show, Theme};
 use smooth_core::config::{MUSIC, WINDOWS};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
@@ -66,6 +66,10 @@ pub enum Tick {
     Floor,
     /// Take on the colour of the music, or give it up.
     Tune,
+    /// Look for new colours for what moves to music.
+    Hues,
+    /// It has faded out.
+    Curtain,
     /// Icons of what is being started hop again.
     Hop,
     Switcher,
@@ -173,6 +177,11 @@ pub struct App {
     floor_soon: u8,
     /// The accent that comes from the music.
     tune: Option<Color>,
+    /// What moves to music on each screen was coloured with this.
+    sources: HashMap<isize, smooth_core::show::Sources>,
+    /// The colour of an app's icon, and those of the wallpaper from left to right.
+    hues: HashMap<String, Option<Color>>,
+    wall_hues: Vec<Color>,
     /// How full each limit was at the last look: account, limit, length.
     used_up: HashMap<(String, String, i64), f32>,
     /// When T3 Code last wrote something.
@@ -290,6 +299,9 @@ impl App {
             walls: HashMap::new(),
             floor_soon: 0,
             tune: None,
+            sources: HashMap::new(),
+            hues: HashMap::new(),
+            wall_hues: vec![],
             used_up: HashMap::new(),
             agents_at: None,
             hover: None,
@@ -517,7 +529,9 @@ impl App {
             self.cancel(Tick::Pill);
             self.at(Tick::Pill, t);
         }
-        let dance = self.visible && !self.game && playing && !self.motion.reduced && self.screens.iter().any(|s| s.has_wave());
+        let live = self.visible && !self.game && playing && !self.motion.reduced;
+        self.stage(live);
+        let dance = live && self.screens.iter().any(|s| s.has_wave() || s.performing());
         if dance != self.listening {
             self.listening = dance;
             if dance {
@@ -528,6 +542,65 @@ impl App {
                     s.levels(&[0.0; 5], Duration::from_millis(250));
                 }
             }
+        }
+    }
+
+    /// Let the bars that have the room for it move to the music, or stop it.
+    fn stage(&mut self, live: bool) {
+        let c = &self.st.cfg;
+        // Only where no window can be below it.
+        let on = live && c.look.music != Show::Off && (c.bar.reserve_space || c.bar.hide != Hide::Never) && !self.run.trial;
+        for n in 0..self.screens.len() {
+            let s = &self.screens[n];
+            if on && s.side == Side::Here {
+                if s.performs(&self.st) {
+                    self.after(Tick::Hues, 400);
+                    continue;
+                }
+                let from = self.sources(n);
+                let s = &mut self.screens[n];
+                if s.perform(&self.st, self.motion, &smooth_core::show::colours(&from)).is_ok() {
+                    self.sources.insert(s.m.id, from);
+                }
+                self.after(Tick::Curtain, 1500);
+            } else if s.performing() {
+                self.screens[n].rest(self.motion);
+                self.after(Tick::Curtain, 1500);
+            }
+        }
+    }
+    /// What there is on a screen to take the colours from.
+    fn sources(&mut self, n: usize) -> smooth_core::show::Sources {
+        let (s, st) = (&self.screens[n], &self.st);
+        let mix = st.cfg.look.music_colours;
+        let (l, w) = (s.m.x, s.m.w.max(1) as f32);
+        let mut windows = vec![];
+        if mix != Mix::Album {
+            let area = (l, s.m.y, l + s.m.w, s.strip_at(st).1.max(s.m.y + 1));
+            let area = if st.cfg.bar.edge == Edge::Top { (l, s.strip_at(st).3, area.2, s.m.y + s.m.h) } else { area };
+            let seen: Vec<_> = st.wins.iter().filter(|w| !w.minimized).filter_map(|w| Some((w.hwnd, wins::across(w.hwnd, area)?))).collect();
+            let spans: Vec<_> = seen.iter().map(|w| w.1).collect();
+            for (i, from, to) in smooth_core::floor::along(&spans, (area.0, area.2)) {
+                let Some(id) = st.owner.get(&seen[i].0) else { continue };
+                // The icon says it best: most windows are white or grey.
+                let hue = match self.hues.get(id) {
+                    Some(h) => *h,
+                    None => {
+                        let Some(b) = st.icon(id) else { continue };
+                        let rgba: Vec<u8> = b.bgra.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
+                        *self.hues.entry(id.clone()).or_insert(smooth_core::color::accent(&rgba))
+                    }
+                };
+                windows.extend(hue.map(|c| ((from - l) as f32 / w, (to - l) as f32 / w, c)));
+            }
+        }
+        smooth_core::show::Sources {
+            cover: st.cover.as_ref().and_then(|c| c.2),
+            at: s.island(Island::Pill).map_or(0.5, |r| r.cx() / s.ctx.w),
+            windows,
+            wallpaper: if mix == Mix::All { self.wall_hues.clone() } else { vec![] },
+            other: Some(st.accent),
+            ground: s.ground(),
         }
     }
 
@@ -590,6 +663,19 @@ impl App {
                 self.look();
                 self.recolour();
             }
+            Tick::Hues => {
+                for n in 0..self.screens.len() {
+                    if !self.screens[n].performs(&self.st) {
+                        continue;
+                    }
+                    let (id, from) = (self.screens[n].m.id, self.sources(n));
+                    if self.sources.get(&id) != Some(&from) {
+                        let _ = self.screens[n].perform(&self.st, self.motion, &smooth_core::show::colours(&from));
+                        self.sources.insert(id, from);
+                    }
+                }
+            }
+            Tick::Curtain => self.screens.iter_mut().for_each(|s| s.strike()),
             Tick::Settle => {
                 if let Some((h, l)) = self.settling.take() {
                     wins::settle(h, &l);
@@ -904,7 +990,7 @@ impl App {
             }
             Msg::Levels(v) => {
                 st.levels = v;
-                for s in self.screens.iter().filter(|s| s.has_wave()) {
+                for s in self.screens.iter().filter(|s| s.has_wave() || s.performing()) {
                     s.levels(&v, Duration::from_millis(60));
                 }
             }
@@ -1091,9 +1177,17 @@ impl App {
                     if let Some(s) = self.screens.iter_mut().find(|s| s.m.id == id) {
                         let _ = s.floor(&self.st, self.motion, &p, &parts, self.st.cfg.look.behind == Behind::Windows);
                     }
+                    self.after(Tick::Hues, 400);
                 }
             }
             Msg::Wallpaper(small, accent, blurred) => {
+                // What is on the left, in the middle and on the right of it.
+                let third = |n: usize| {
+                    let w = small.w as usize;
+                    let part: Vec<u8> = small.bgra.as_chunks::<4>().0.iter().enumerate().filter(|p| w > 0 && p.0 % w * 3 / w == n).flat_map(|(_, p)| [p[2], p[1], p[0], p[3]]).collect();
+                    smooth_core::color::accent(&part)
+                };
+                self.wall_hues = (0..3).filter_map(third).collect();
                 st.wallpaper = Some(Bitmap::new(small.w, small.h, small.bgra));
                 self.walls = blurred.into_iter().map(|(id, p)| (id, Bitmap::new(p.w, p.h, p.bgra))).collect();
                 let accent = accent.unwrap_or(smooth_core::color::rgb(0x7aa2f7));
@@ -1186,6 +1280,7 @@ impl App {
     /// Something has changed above the bar. It may take a moment to get to its place, so look more than once.
     fn look_at_floor(&mut self) {
         self.floor_soon = 2;
+        self.after(Tick::Hues, 500);
         self.after(Tick::Floor, 90);
     }
     /// Where windows come up to the bar of a screen, while there is a strip kept for it.

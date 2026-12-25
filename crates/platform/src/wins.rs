@@ -446,6 +446,15 @@ pub fn reaches(h: isize, monitor: isize, (l, t, r, b): (i32, i32, i32, i32)) -> 
         q.left < r && q.right > l && q.top < b && q.bottom > t
     }
 }
+/// Left and right end of a window that is to be seen in this area.
+pub fn across(h: isize, (l, t, r, b): (i32, i32, i32, i32)) -> Option<(i32, i32)> {
+    unsafe {
+        let w = hwnd(h);
+        let mut q = RECT::default();
+        DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32).ok()?;
+        (!IsIconic(w).as_bool() && q.top < b && q.bottom > t && q.left < r && q.right > l).then_some((q.left.max(l), q.right.min(r)))
+    }
+}
 /// Left and right end of what is visible of a window, if it comes right up to this strip of a monitor.
 pub fn meets(h: isize, monitor: isize, (l, t, r, b): (i32, i32, i32, i32), bottom: bool) -> Option<(i32, i32)> {
     unsafe {

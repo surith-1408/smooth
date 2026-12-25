@@ -178,6 +178,17 @@ impl Layer {
     pub fn stretch(&self) -> Result<()> {
         self.brush.SetStretch(CompositionStretch::Fill)
     }
+    /// The same pixels again, for another place or size.
+    pub fn view(&self) -> Result<CompositionSurfaceBrush> {
+        let b = self.gfx.compositor.CreateSurfaceBrush()?;
+        if let Some(s) = &*self.surface.borrow() {
+            b.SetSurface(s)?;
+        }
+        b.SetStretch(CompositionStretch::None)?;
+        b.SetHorizontalAlignmentRatio(0.0)?;
+        b.SetVerticalAlignmentRatio(0.0)?;
+        Ok(b)
+    }
     /// The device was replaced since this was painted.
     pub fn stale(&self) -> bool {
         self.painted.get() != self.gfx.generation()

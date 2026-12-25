@@ -106,6 +106,8 @@ pub struct Glass {
     fade_until: Cell<Option<Instant>>,
     /// Blurs what other glass of the same window shows underneath.
     frost: RefCell<Option<SpriteVisual>>,
+    /// What music adds to it.
+    dress: RefCell<Vec<Visual>>,
 }
 
 const NAMES: [&HSTRING; 5] = [h!("px"), h!("py"), h!("w"), h!("h"), h!("r")];
@@ -181,6 +183,7 @@ impl Glass {
             lifted: Cell::new(0.0),
             fade_until: Cell::new(None),
             frost: RefCell::new(None),
+            dress: RefCell::new(vec![]),
         })
     }
 
@@ -195,10 +198,31 @@ impl Glass {
         Ok(())
     }
     /// A formula in which `g` is the shape.
-    fn expr(&self, e: &HSTRING) -> Result<ExpressionAnimation> {
+    pub(crate) fn expr(&self, e: &HSTRING) -> Result<ExpressionAnimation> {
         let x = self.gfx.compositor.CreateExpressionAnimationWithExpression(e)?;
         x.SetReferenceParameter(h!("g"), &self.props)?;
         Ok(x)
+    }
+
+    /// Behind the content and clipped to the shape. Its origin is the overlay's origin.
+    pub(crate) fn inside(&self, v: &impl Interface) -> Result<()> {
+        let v: Visual = v.cast()?;
+        self.tint.Parent()?.Children()?.InsertAbove(&v, &self.tint)?;
+        self.dress.borrow_mut().push(v);
+        Ok(())
+    }
+    /// Below everything that belongs to it.
+    pub(crate) fn around(&self, v: &impl Interface) -> Result<()> {
+        let v: Visual = v.cast()?;
+        self.root.Children()?.InsertAtBottom(&v)?;
+        self.dress.borrow_mut().push(v);
+        Ok(())
+    }
+    pub fn undress(&self) -> Result<()> {
+        self.dress.take().iter().try_for_each(|v| v.Parent()?.Children()?.Remove(v))
+    }
+    pub fn dressed(&self) -> bool {
+        !self.dress.borrow().is_empty()
     }
 
     pub fn style(&self, s: &GlassStyle, p: &Palette) -> Result<()> {

@@ -250,6 +250,24 @@ impl<'a> Painter<'a> {
             unsafe { self.dc.FillEllipse(&D2D1_ELLIPSE { point: v2(x, y), radiusX: radius, radiusY: radius }, &b) }
         }
     }
+    /// A line through these points, or what is inside of it if it has no width.
+    pub fn line(&self, points: &[(f32, f32)], width: f32, col: Color) {
+        let Some((first, rest)) = points.split_first() else { return };
+        let g = self.path(|s| unsafe {
+            s.BeginFigure(v2(first.0, first.1), if width > 0.0 { D2D1_FIGURE_BEGIN_HOLLOW } else { D2D1_FIGURE_BEGIN_FILLED });
+            s.AddLines(&rest.iter().map(|p| v2(p.0, p.1)).collect::<Vec<_>>());
+            s.EndFigure(if width > 0.0 { D2D1_FIGURE_END_OPEN } else { D2D1_FIGURE_END_CLOSED });
+        });
+        if let (Some(g), Some(b)) = (g, self.brush(col)) {
+            unsafe {
+                if width > 0.0 {
+                    self.dc.DrawGeometry(&g, &b, width, &self.gfx.shared.round)
+                } else {
+                    self.dc.FillGeometry(&g, &b, None)
+                }
+            }
+        }
+    }
     fn path(&self, build: impl FnOnce(&ID2D1GeometrySink)) -> Option<ID2D1PathGeometry1> {
         unsafe {
             let g = self.gfx.factory.CreatePathGeometry().ok()?;

@@ -51,6 +51,14 @@ choice!(
     /// What fills the strip of the bar when a window comes up to it: that window below frosted glass, the wallpaper, or nothing.
     Behind { Windows, Wallpaper, Nothing }
 );
+choice!(
+    /// What moves along the bar to music.
+    Show { Waves, Bars, Both, Off }
+);
+choice!(
+    /// Where its colours come from: the album cover, with the windows, and with the wallpaper too.
+    Mix { All, Windows, Album }
+);
 choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
@@ -164,6 +172,12 @@ pub struct Look {
     pub marquee: bool,
     pub album_colour: bool,
     pub behind: Behind,
+    pub music: Show,
+    /// A glow around the islands as well.
+    pub music_halo: bool,
+    /// It can be seen through the islands.
+    pub music_through: bool,
+    pub music_colours: Mix,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -290,6 +304,10 @@ impl Default for Look {
             marquee: true,
             album_colour: true,
             behind: Behind::Windows,
+            music: Show::Waves,
+            music_halo: false,
+            music_through: true,
+            music_colours: Mix::All,
         }
     }
 }
