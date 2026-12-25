@@ -17,6 +17,7 @@ those who use Smooth: what they will notice, in plain words.
 - Rest on an island for a moment and a small card shows the most important: controls for the music, what is planned today, the next hours
   of the weather, the programs that need the most. *Settings → Bar* switches it off.
 - The settings of Windows are one click away wherever those of Smooth are: in Home, in the quick settings and in the menu of the bar.
+- The icon under the pointer stands out: those next to it hardly grow any more.
 - A click on the cover or the title of what is playing goes to the program that plays it.
 - The bar blends in with the wallpaper. If you would rather not have that, there is a switch under *Settings → Look*.
 

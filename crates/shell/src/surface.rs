@@ -31,6 +31,10 @@ pub struct Cx<'a> {
 const TILE: f32 = 480.0;
 /// How much an icon grows right under the pointer.
 const GROWTH: f32 = 1.4;
+/// How near its middle the pointer has to be for that, and from where on an icon stays as it is. The next one is
+/// `bar::SLOT` away, so it hardly grows and there is no doubt which one is meant.
+const FLAT: f32 = 8.0;
+const REACH: f32 = 50.0;
 
 pub fn px(r: Rect, k: f32) -> Rect {
     let (x, y) = ((r.x * k).round(), (r.y * k).round());
@@ -479,7 +483,7 @@ impl Page {
                     if fresh && s.magnify {
                         holder.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: self.ground(cx, r.h), Z: 0.0 })?;
                         if cx.st.cfg.bar.magnify && !cx.motion.reduced {
-                            cx.lens.attach(&holder.cast()?, 92.0 * k, GROWTH)?;
+                            cx.lens.attach(&holder.cast()?, FLAT * k, REACH * k, GROWTH)?;
                         }
                     }
                     if self.held.as_deref() != Some(&s.key) {
