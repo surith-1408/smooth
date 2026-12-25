@@ -67,7 +67,7 @@ pub struct Show {
     halo: Option<(f32, CompositionNineGridBrush)>,
     reach: f32,
     /// How much of it shows through the islands, and the picture of it.
-    picture: Option<(f32, CompositionSurfaceBrush)>,
+    picture: Option<(f32, CompositionVisualSurface)>,
     island: f32,
     /// They own the pictures.
     _layers: Vec<Layer>,
@@ -110,7 +110,7 @@ impl Show {
                 v.SetSize(v2(p.at.w, p.at.h))?;
                 v.SetBrush(&b)?;
                 visual.Children()?.InsertAtTop(&v)?;
-                Some((k, b))
+                Some((k, s))
             }
         };
         let mut s = Show { visual, inner, props, gfx: gfx.clone(), at: p.at, stops: p.stops.to_vec(), halo: None, reach: (REACH * p.scale).round(), picture, island: p.island, _layers: vec![] };
@@ -260,11 +260,17 @@ impl Show {
         g.undress()?;
         let flat = format!("Clamp(({} - g.h) / {}, 0, 1)", self.island * 1.5, self.island * 0.4);
         let c = &self.gfx.compositor;
-        if let Some((k, b)) = &self.picture {
+        if let Some((k, s)) = &self.picture {
+            // No larger than the island: what is cut off would cost as much as what is seen.
+            let b = c.CreateSurfaceBrushWithSurface(s)?;
+            b.SetStretch(CompositionStretch::None)?;
+            b.SetHorizontalAlignmentRatio(0.0)?;
+            b.SetVerticalAlignmentRatio(0.0)?;
+            b.StartAnimation(h!("Offset"), &g.expr(&HSTRING::from(format!("Vector2({} - g.px + g.w * g.ax, {} - g.py + g.h * g.ay)", self.at.x, self.at.y)))?)?;
             let v = c.CreateSpriteVisual()?;
-            v.SetBrush(b)?;
-            v.SetOffset(v3(self.at.x, self.at.y))?;
-            v.SetSize(v2(self.at.w, self.at.h))?;
+            v.SetBrush(&b)?;
+            v.StartAnimation(h!("Offset"), &g.expr(h!("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?)?;
+            v.StartAnimation(h!("Size"), &g.expr(h!("Vector2(g.w, g.h)"))?)?;
             v.StartAnimation(h!("Opacity"), &g.expr(&HSTRING::from(format!("{k} * {flat}")))?)?;
             g.inside(&v)?;
         }
