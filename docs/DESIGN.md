@@ -180,10 +180,11 @@ reaches it), whether the pointer called it back, whether something of it is open
 
 ## Behind the bar
 
-The strip kept for the bar shows the desktop, which under a maximised window is a foreign band. So where windows come up to it, it gets
-their colours: `wins::meets` says which do, `core::floor::along` who is in front, and `core::floor::surfaces` makes plain surfaces of one row
-of screen pixels, taken where the shadows of the islands no longer reach. It is looked at after changes, and every two seconds while a
-window is there. With a panel open nothing is read, as that would be in the picture.
+The strip kept for the bar shows the desktop, which under a maximised window is a foreign band. So where windows come up to it, they seem
+to go on below frosted glass: `wins::meets` says which do, `core::floor::along` how far, and `core::floor::frost` makes a tiny soft picture,
+upside down, of what the screen shows right above, where the shadows of the islands no longer reach. The compositor stretches it. It
+covers the last two units of the window, where Windows draws the outline of the active one. It is made anew after changes, and every two
+seconds while a window is there. With a panel open nothing is read, as that would be in the picture.
 
 ## Moving windows
 

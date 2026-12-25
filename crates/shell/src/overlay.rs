@@ -9,10 +9,10 @@ use crate::win;
 use smooth_compose::parts::{Floor, Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
-use smooth_core::color::Color;
 use smooth_core::config::{Edge, Island};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
+use smooth_platform::image::Pixels;
 use smooth_platform::taskbar::Strip;
 use smooth_platform::util::Monitor;
 use smooth_platform::wins::Landing;
@@ -133,6 +133,9 @@ pub enum Slot {
     Bar(Island),
 }
 
+/// What was laid behind the bar: the picture, the parts of it, and whether it hides the outline above.
+type Ground = (Pixels, Vec<(i32, i32)>, bool);
+
 pub struct Overlay {
     pub m: Monitor,
     pub scale: f32,
@@ -144,10 +147,10 @@ pub struct Overlay {
     /// The islands, and what opens above them.
     bars: ContainerVisual,
     root: ContainerVisual,
-    /// The colours of the windows above the bar, behind the islands, and what they were before.
+    /// What is behind the islands, and what was there before.
     floor: Option<Floor>,
     floor_was: Option<Floor>,
-    floor_is: Vec<(i32, i32, Color)>,
+    floor_is: Option<Ground>,
     panels: ContainerVisual,
     touch: Touch,
     style: GlassStyle,
@@ -217,7 +220,7 @@ impl Overlay {
             root,
             floor: None,
             floor_was: None,
-            floor_is: vec![],
+            floor_is: None,
             panels,
             touch,
             style: GlassStyle::new(gfx, Backdrop::Solid, scale, Self::shadow(st))?,
@@ -251,7 +254,7 @@ impl Overlay {
     }
     fn shadow(st: &State) -> f32 {
         if st.pal.dark {
-            1.0
+            0.6
         } else {
             0.55
         }
@@ -292,33 +295,41 @@ impl Overlay {
             Edge::Top => (m.x, m.y, m.x + m.w, m.y + h),
         }
     }
-    /// Lay these colours under the bar: from, to, on the desktop. Nothing where no window reaches it.
-    pub fn floor(&mut self, st: &State, motion: Motion, parts: &[(i32, i32, Color)]) -> Result<()> {
-        let near = |a: Color, b: Color| (a.r - b.r).abs().max((a.g - b.g).abs()).max((a.b - b.b).abs()) < 0.012;
-        if self.floor_is.len() == parts.len() && self.floor_is.iter().zip(parts).all(|(a, b)| (a.0, a.1) == (b.0, b.1) && near(a.2, b.2)) {
+    /// Lay this picture under the bar, as far as `parts` say: from, to, on the desktop. `over`: hide the outline of what
+    /// is above, so that it seems to go on.
+    pub fn floor(&mut self, st: &State, motion: Motion, p: &Pixels, parts: &[(i32, i32)], over: bool) -> Result<()> {
+        let like = |a: &Pixels| (a.w, a.h) == (p.w, p.h) && a.bgra.iter().zip(&p.bgra).all(|(a, b)| a.abs_diff(*b) < 3);
+        if self.floor_is.as_ref().is_some_and(|f| f.1 == parts && f.2 == over && like(&f.0)) {
             return Ok(());
         }
-        let kids = self.root.Children()?;
-        // The one before the last has faded by now.
-        if let Some(f) = self.floor_was.take() {
-            kids.Remove(&f.visual)?;
-        }
         let (_, top, _, bottom) = self.strip_at(st);
-        let time = motion.popover();
-        if let Some(f) = self.floor.take() {
-            f.show(false, time)?;
-            self.floor_was = Some(f);
-        }
-        self.floor_is = parts.to_vec();
-        if !parts.is_empty() {
-            let v: Vec<_> = parts.iter().map(|p| (rect((p.0 - self.m.x) as f32, (top - self.m.y) as f32, (p.1 - p.0) as f32, (bottom - top) as f32), p.2)).collect();
-            let f = Floor::new(&self.gfx, &v)?;
-            // Below the one that fades, so nothing shines through in between.
-            kids.InsertAtBottom(&f.visual)?;
-            f.show(self.side == Side::Here, if self.floor_was.is_some() { Duration::ZERO } else { time })?;
-            self.floor = Some(f);
+        let more = if over { (2.0 * self.scale).round() } else { 0.0 };
+        let (y, h) = ((top - self.m.y) as f32, (bottom - top) as f32 + more);
+        let at = rect(0.0, if st.cfg.bar.edge == Edge::Bottom { y - more } else { y }, self.m.w as f32, h);
+        let parts_here: Vec<_> = parts.iter().map(|p| ((p.0 - self.m.x) as f32, (p.1 - self.m.x) as f32)).collect();
+        let f = Floor::new(&self.gfx, &Bitmap::new(p.w, p.h, p.bgra.clone()), at, &parts_here)?;
+        let fresh = self.floor.is_none();
+        self.no_floor(motion)?;
+        // Below the one that fades, so nothing shines through in between.
+        self.root.Children()?.InsertAtBottom(&f.visual)?;
+        f.show(self.side == Side::Here, if fresh { motion.popover() } else { Duration::ZERO })?;
+        self.floor = Some(f);
+        self.floor_is = Some((p.clone(), parts.to_vec(), over));
+        Ok(())
+    }
+    /// Only the desktop behind the bar.
+    pub fn no_floor(&mut self, motion: Motion) -> Result<()> {
+        self.floor_is = None;
+        let Some(f) = self.floor.take() else { return Ok(()) };
+        f.show(false, motion.popover())?;
+        // The one before it has faded by now.
+        if let Some(old) = self.floor_was.replace(f) {
+            self.root.Children()?.Remove(&old.visual)?;
         }
         Ok(())
+    }
+    pub fn has_floor(&self) -> bool {
+        self.floor.is_some()
     }
 
     /// Keep maximised windows off the bar.

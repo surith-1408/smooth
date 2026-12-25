@@ -42,6 +42,10 @@ choice!(
 );
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(Theme { Dark, Light, Auto });
+choice!(
+    /// What fills the strip of the bar when a window comes up to it: that window below frosted glass, the wallpaper, or nothing.
+    Behind { Windows, Wallpaper, Nothing }
+);
 choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
@@ -154,8 +158,7 @@ pub struct Look {
     pub speed: MotionSpeed,
     pub marquee: bool,
     pub album_colour: bool,
-    /// The colours of windows go on behind the bar.
-    pub blend: bool,
+    pub behind: Behind,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -281,7 +284,7 @@ impl Default for Look {
             speed: MotionSpeed::Normal,
             marquee: true,
             album_colour: true,
-            blend: true,
+            behind: Behind::Windows,
         }
     }
 }

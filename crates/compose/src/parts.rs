@@ -3,6 +3,7 @@
 use crate::gfx::{Gfx, Layer};
 use crate::glass::{fade, go, put, span, ui_color};
 use crate::painter::TextStyle;
+use crate::Bitmap;
 use smooth_motion::Spring;
 use smooth_shapes::color::Color;
 use smooth_shapes::{rect, Rect};
@@ -248,23 +249,34 @@ pub fn soft_edges(gfx: &Gfx, strip: &Layer, scroller: &Visual, y: f32, view: f32
     strip.visual.SetBrush(&b)
 }
 
-/// Plain colours side by side, behind the bar.
+/// A small, soft picture drawn large behind the bar, or only parts of it.
 pub struct Floor {
     pub visual: ContainerVisual,
+    /// Owns the picture.
+    _picture: Layer,
 }
 impl Floor {
-    pub fn new(gfx: &Gfx, parts: &[(Rect, Color)]) -> Result<Floor> {
+    /// `at`: where all of the picture is; `parts`: what is to be seen of it, from left to right end.
+    pub fn new(gfx: &Rc<Gfx>, b: &Rc<Bitmap>, at: Rect, parts: &[(f32, f32)]) -> Result<Floor> {
         let c = &gfx.compositor;
+        let picture = gfx.layer()?;
+        picture.paint(b.w as f32, b.h as f32, 1.0, |p| p.image(b, p.area(), 0.0, 1.0))?;
+        picture.stretch()?;
         let visual = c.CreateContainerVisual()?;
-        for (r, col) in parts {
+        for (l, r) in parts {
+            let part = c.CreateContainerVisual()?;
+            part.SetOffset(v3(*l, at.y))?;
+            part.SetSize(v2(r - l, at.h))?;
+            part.SetClip(&c.CreateInsetClip()?)?;
             let v = c.CreateSpriteVisual()?;
-            v.SetOffset(v3(r.x, r.y))?;
-            v.SetSize(v2(r.w, r.h))?;
-            v.SetBrush(&c.CreateColorBrushWithColor(ui_color(*col))?)?;
-            visual.Children()?.InsertAtTop(&v)?;
+            v.SetOffset(v3(at.x - l, 0.0))?;
+            v.SetSize(v2(at.w, at.h))?;
+            v.SetBrush(picture.brush())?;
+            part.Children()?.InsertAtTop(&v)?;
+            visual.Children()?.InsertAtTop(&part)?;
         }
         visual.SetOpacity(0.0)?;
-        Ok(Floor { visual })
+        Ok(Floor { visual, _picture: picture })
     }
     pub fn show(&self, on: bool, time: Duration) -> Result<()> {
         fade(&self.visual, None, on as u8 as f32, time, Duration::ZERO)

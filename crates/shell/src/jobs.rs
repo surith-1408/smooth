@@ -63,8 +63,8 @@ pub enum Msg {
     Agents(Option<Vec<Agent>>),
     /// A small picture of the desktop, its colour, and blurred ones for glass, by screen.
     Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
-    /// What is behind the bar of a screen: from, to, colour.
-    Floor(isize, Vec<(i32, i32, Color)>),
+    /// What is behind the bar of a screen, and the parts of it to show: from, to.
+    Floor(isize, Pixels, Vec<(i32, i32)>),
     Wallpapers(Vec<String>),
     ChosenIcon(String, String),
     /// Colour under the pointer while picking; `true` when it was clicked.
@@ -472,16 +472,32 @@ pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i
     });
 }
 
-/// Look at the windows right above the bar, or below it. `parts`: from, to; `y`: the row of pixels to go by.
-pub fn floor(link: &Link, screen: isize, y: i32, parts: Vec<(i32, i32)>) {
+/// Something to frost: a part of the desktop with its left, top, width and height, or the wallpaper at a point.
+pub enum Ground {
+    Screen(i32, i32, i32, i32),
+    Wallpaper(i32, i32),
+}
+/// Make what goes behind the bar. `flip`: the bar is below what was looked at.
+pub fn floor(link: &Link, screen: isize, from: Ground, flip: bool, solid: Color, parts: Vec<(i32, i32)>) {
     let link = link.clone();
     thread("floor", move || {
-        let mut out = vec![];
-        for (l, r) in parts {
-            let Some(row) = os::image::row(l, y, r - l) else { return };
-            out.extend(smooth_core::floor::surfaces(&row).into_iter().map(|(a, b, [r, g, b8])| (l + a as i32, l + b as i32, smooth_core::color::rgb((r as u32) << 16 | (g as u32) << 8 | b8 as u32))));
+        let tint = [solid.b, solid.g, solid.r].map(|c| c * 255.0);
+        let (p, much) = match from {
+            Ground::Screen(x, y, w, h) => (os::image::screen(x, y, w, h), 0.08),
+            Ground::Wallpaper(x, y) => {
+                // The middle of it has the most to say.
+                let p = os::wallpaper::pixels(&os::wallpaper::current(x, y), 192, 108);
+                let (row, a, b) = (p.w as usize * 4, p.h as usize / 4, p.h as usize * 3 / 4);
+                (p.bgra.get(row * a..row * b).map(|v| Pixels { w: p.w, h: (b - a) as u32, bgra: v.to_vec() }), 0.62)
+            }
+        };
+        let Some(p) = p else { return };
+        let to = ((p.w as usize / 24).max(16), 5);
+        let bgra = smooth_core::floor::frost(&p.bgra, (p.w as usize, p.h as usize), to, flip, (tint, much));
+        let w = to.0.min(p.w as usize) as u32;
+        if w > 0 && !bgra.is_empty() {
+            link.send(Msg::Floor(screen, Pixels { w, h: bgra.len() as u32 / 4 / w, bgra }, parts));
         }
-        link.send(Msg::Floor(screen, out));
     });
 }
 

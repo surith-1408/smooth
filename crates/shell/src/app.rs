@@ -11,7 +11,7 @@ use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, Config, Edge, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, Theme};
+use smooth_core::config::{Agents, Behind, Config, Edge, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, Theme};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::release::{Memory, News, Version};
@@ -1067,11 +1067,11 @@ impl App {
                     self.agents(now);
                 }
             }
-            Msg::Floor(id, parts) => {
+            Msg::Floor(id, p, parts) => {
                 // What it was made for may be gone by now.
                 if !self.floor_parts(id).is_empty() {
                     if let Some(s) = self.screens.iter_mut().find(|s| s.m.id == id) {
-                        let _ = s.floor(&self.st, self.motion, &parts);
+                        let _ = s.floor(&self.st, self.motion, &p, &parts, self.st.cfg.look.behind == Behind::Windows);
                     }
                 }
             }
@@ -1084,6 +1084,12 @@ impl App {
                     st.accent = accent;
                     self.look();
                     self.restyle();
+                }
+                if self.st.cfg.look.behind == Behind::Wallpaper {
+                    for s in &mut self.screens {
+                        let _ = s.no_floor(self.motion);
+                    }
+                    self.after(Tick::Floor, 0);
                 }
                 self.dirty |= topic::WALL;
             }
@@ -1140,6 +1146,10 @@ impl App {
             let wall = self.walls.get(&s.m.id).filter(|_| use_wall);
             let _ = s.restyle(&self.st, self.motion, solid, wall);
         }
+        for s in &mut self.screens {
+            let _ = s.no_floor(self.motion);
+        }
+        self.look_at_floor();
         self.dirty = topic::ALL;
     }
     /// Something has changed above the bar. It may take a moment to get to its place, so look more than once.
@@ -1150,7 +1160,7 @@ impl App {
     /// Where windows come up to the bar of a screen, while there is a strip kept for it.
     fn floor_parts(&self, id: isize) -> Vec<(i32, i32)> {
         let c = &self.st.cfg;
-        let on = c.look.blend && c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
+        let on = c.look.behind != Behind::Nothing && c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
         let Some(s) = self.screen(id).filter(|s| on && s.side == Side::Here) else { return vec![] };
         let at = s.strip_at(&self.st);
         let there: Vec<_> = self.st.wins.iter().filter(|w| !w.minimized).filter_map(|w| wins::meets(w.hwnd, id, at, c.bar.edge == Edge::Bottom)).collect();
@@ -1163,17 +1173,23 @@ impl App {
             let id = self.screens[n].m.id;
             let parts = self.floor_parts(id);
             if parts.is_empty() {
-                let _ = self.screens[n].floor(&self.st, self.motion, &[]);
+                let _ = self.screens[n].no_floor(self.motion);
                 continue;
             }
             any = true;
-            // Whatever is open above the bar would be taken for the window.
-            if !busy {
-                let s = &self.screens[n];
-                let (_, top, _, bottom) = s.strip_at(&self.st);
-                // Clear of the shadows of the islands.
-                let off = (14.0 * s.scale) as i32;
-                jobs::floor(&self.link, id, if self.st.cfg.bar.edge == Edge::Bottom { top - off } else { bottom + off }, parts);
+            let s = &self.screens[n];
+            let (l, top, r, bottom) = s.strip_at(&self.st);
+            let below = self.st.cfg.bar.edge == Edge::Bottom;
+            let solid = self.st.pal.solid;
+            if self.st.cfg.look.behind == Behind::Wallpaper {
+                // It stays as it is until something about the look changes.
+                if !s.has_floor() {
+                    jobs::floor(&self.link, id, jobs::Ground::Wallpaper(s.m.x + s.m.w / 2, s.m.y + s.m.h / 2), false, solid, vec![(l, r)]);
+                }
+            } else if !busy {
+                // Whatever is open above the bar would be taken for the window. Clear of the shadows of the islands.
+                let (off, high) = ((14.0 * s.scale) as i32, (64.0 * s.scale) as i32);
+                jobs::floor(&self.link, id, jobs::Ground::Screen(l, if below { top - off - high } else { bottom + off }, r - l, high), true, solid, parts);
             }
         }
         // A window may change its colours by itself, another page for example.
@@ -1284,7 +1300,7 @@ impl App {
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {
         let c = &self.st.cfg;
-        wins::FOLLOW.store(c.bar.hide == Hide::Covered || c.look.blend, Relaxed);
+        wins::FOLLOW.store(c.bar.hide == Hide::Covered || c.look.behind != Behind::Nothing, Relaxed);
         let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
         for s in &mut self.screens {
             s.reserve(&self.st, on);
@@ -2012,7 +2028,7 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.bar.reserve_space, c.bar.hide, c.look.blend)
+            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.bar.reserve_space, c.bar.hide, c.look.behind)
         };
         if g(&was) != g(&now) {
             self.take_over();

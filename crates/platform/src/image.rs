@@ -167,23 +167,23 @@ pub fn from_hbitmap(b: HBITMAP) -> Option<Pixels> {
         (n != 0).then_some(Pixels { w: w as u32, h: h as u32, bgra })
     }
 }
-/// What the screen shows along `w` pixels from `x`, `y` on the desktop, as red, green, blue.
-pub fn row(x: i32, y: i32, w: i32) -> Option<Vec<[u8; 3]>> {
-    if w <= 0 {
+/// What the screen shows in this part of the desktop.
+pub fn screen(x: i32, y: i32, w: i32, h: i32) -> Option<Pixels> {
+    if w <= 0 || h <= 0 {
         return None;
     }
     unsafe {
         let screen = GetDC(None);
         let dc = CreateCompatibleDC(Some(screen));
-        let b = CreateCompatibleBitmap(screen, w, 1);
+        let b = CreateCompatibleBitmap(screen, w, h);
         let was = SelectObject(dc, b.into());
-        let ok = BitBlt(dc, 0, 0, w, 1, Some(screen), x, y, SRCCOPY).is_ok();
+        let ok = BitBlt(dc, 0, 0, w, h, Some(screen), x, y, SRCCOPY).is_ok();
         SelectObject(dc, was);
         let p = if ok { from_hbitmap(b) } else { None };
         let _ = DeleteObject(b.into());
         let _ = DeleteDC(dc);
         ReleaseDC(None, screen);
-        Some(p?.bgra.as_chunks::<4>().0.iter().map(|q| [q[2], q[1], q[0]]).collect())
+        p
     }
 }
 fn premultiply(p: &mut Pixels) {

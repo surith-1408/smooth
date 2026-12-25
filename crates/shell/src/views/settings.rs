@@ -211,7 +211,11 @@ fn rows(l: &mut List, p: Page) {
                 let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
                 l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
             }
-            l.toggle(tr("Continue windows behind the bar"), tr("Where a window reaches the bar, its colour goes on to the edge"), cfg.look.blend, |c| c.look.blend ^= true);
+            l.pick(
+                tr("Behind the bar"),
+                tr("Where a window comes up to it, frosted"),
+                picks!(cfg.look.behind, look.behind; tr("Window") => Behind::Windows, tr("Wallpaper") => Behind::Wallpaper, tr("Nothing") => Behind::Nothing),
+            );
             accent(l);
             l.field(tr("Typeface"), tr("Name of an installed font; empty for the system one"), Field::Font, "Segoe UI");
             l.section(tr("Motion"));
