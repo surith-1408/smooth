@@ -1,8 +1,7 @@
 //! Open windows: which there are, whose they are, and what can be done with them.
 use crate::util::{file_stem, hwnd, id, process_path, reg_keys, reg_text, text};
 use crate::Post;
-use smooth_core::layout::land;
-use smooth_core::layout::Snap;
+use smooth_core::layout::{land, High, Side, Snap, Zone};
 use smooth_core::{rect, Rect};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -227,17 +226,20 @@ pub struct Landing {
     /// Its real place, which includes the invisible edges that are there to be grabbed.
     place: Rect,
     maximized: bool,
-    /// It takes half of the screen, and whether that is the left one.
-    pub half: bool,
-    pub left: bool,
+    /// The part of the screen it takes, if it is to take one.
+    pub zone: Option<Zone>,
+    /// It was chosen by its size. At an edge Windows may give it the room another one leaves.
+    pub exact: bool,
+    /// The screen without the bar.
+    work: Rect,
 }
 fn from(r: RECT) -> Rect {
     rect(r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32)
 }
 /// Where window `h` goes when it is dropped at that point of the desktop. A maximised one stays
 /// maximised and a full-screen one full-screen, so on the screen they are on they go nowhere.
-/// Others keep their size.
-pub fn landing(h: isize, x: i32, y: i32) -> Option<Landing> {
+/// Others keep their size. `chosen`: the part of the screen it is to take, wherever it is dropped.
+pub fn landing(h: isize, x: i32, y: i32, chosen: Option<Zone>) -> Option<Landing> {
     unsafe {
         let w = hwnd(h);
         let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
@@ -256,14 +258,12 @@ pub fn landing(h: isize, x: i32, y: i32) -> Option<Landing> {
         let hidden = IsIconic(w).as_bool();
         let maximized = IsZoomed(w).as_bool() || hidden && p.flags.contains(WPF_RESTORETOMAXIMIZED);
         let work = from(new.rcWork);
-        // Only a window that can change its size has any use for half a screen.
-        let sizes = GetWindowLongPtrW(w, GWL_STYLE) as u32 & WS_THICKFRAME.0 != 0;
-        let snap = smooth_core::layout::snap((x as f32, y as f32), work).filter(|_| sizes);
-        let half = match snap {
-            Some(Snap::Half(r)) => Some(r),
+        let snap = chosen.map(Snap::Zone).or_else(|| smooth_core::layout::snap((x as f32, y as f32), work)).filter(|_| resizes(h));
+        let zone = match snap {
+            Some(Snap::Zone(z)) => Some(z),
             _ => None,
         };
-        if half.is_none() && maximized && !hidden && was == to {
+        if zone.is_none() && maximized && !hidden && was == to {
             return None;
         }
         let mut place = from(p.rcNormalPosition);
@@ -274,7 +274,7 @@ pub fn landing(h: isize, x: i32, y: i32) -> Option<Landing> {
             place = from(r);
             if r == old.rcMonitor {
                 let all = from(new.rcMonitor);
-                return (was != to).then_some(Landing { monitor: id_of(to), seen: all, place: all, maximized, half: false, left: false });
+                return (was != to).then_some(Landing { monitor: id_of(to), seen: all, place: all, maximized, zone: None, exact: false, work });
             }
             let mut q = RECT::default();
             if DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32).is_ok() {
@@ -283,33 +283,52 @@ pub fn landing(h: isize, x: i32, y: i32) -> Option<Landing> {
         }
         let k = dpi(to) / dpi(was);
         let [l, t, r, b] = edges;
-        let seen = half.unwrap_or_else(|| land(((place.w - l - r) * k, (place.h - t - b) * k), (x as f32, y as f32), work));
+        let seen = zone.map(|z| z.rect(work)).unwrap_or_else(|| land(((place.w - l - r) * k, (place.h - t - b) * k), (x as f32, y as f32), work));
         let place = rect(seen.x - l * k, seen.y - t * k, seen.w + (l + r) * k, seen.h + (t + b) * k);
-        let maximized = half.is_none() && (maximized || snap == Some(Snap::Whole));
-        Some(Landing { monitor: id_of(to), seen: if maximized { work } else { seen }, place, maximized, half: half.is_some(), left: half.is_some_and(|r| r.x == work.x) })
+        let maximized = zone.is_none() && (maximized || snap == Some(Snap::Whole));
+        Some(Landing { monitor: id_of(to), seen: if maximized { work } else { seen }, place, maximized, zone, exact: chosen.is_some() || zone.is_some_and(|z| !z.plain()), work })
     }
+}
+/// Can it change its size? Only then has it any use for a part of a screen.
+pub fn resizes(h: isize) -> bool {
+    unsafe { GetWindowLongPtrW(hwnd(h), GWL_STYLE) as u32 & WS_THICKFRAME.0 != 0 }
 }
 /// Does Windows arrange windows side by side here, or has the user switched that off?
 pub fn arranges() -> bool {
     let mut on = BOOL(0);
     unsafe { SystemParametersInfoW(SPI_GETWINARRANGING, 0, Some(&mut on as *mut _ as _), Default::default()).is_ok() && on.as_bool() }
 }
-/// Has Windows itself put it on this side of the screen?
-pub fn arranged(h: isize, l: &Landing) -> bool {
+/// On which side of the screen Windows itself has put it, and how high, if it has.
+pub fn arranged(h: isize, l: &Landing) -> Option<(Side, High)> {
     unsafe {
         // Not in any header or library, says its documentation.
-        let Some(f) = GetModuleHandleW(w!("user32.dll")).ok().and_then(|m| GetProcAddress(m, s!("IsWindowArranged"))) else { return false };
+        let f = GetProcAddress(GetModuleHandleW(w!("user32.dll")).ok()?, s!("IsWindowArranged"))?;
         let f: unsafe extern "system" fn(HWND) -> BOOL = std::mem::transmute(f);
-        let mut q = RECT::default();
-        if !f(hwnd(h)).as_bool() || DwmGetWindowAttribute(hwnd(h), DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32).is_err() {
-            return false;
+        if !f(hwnd(h)).as_bool() {
+            return None;
         }
-        // Next to another one it may get more or less than half.
-        let q = from(q);
+        let (q, m) = (frame(h)?, l.work);
         const NEAR: f32 = 14.0;
-        let (a, b) = if l.left { (q.x, l.seen.x) } else { (q.right(), l.seen.right()) };
-        (a - b).abs() < NEAR && (q.y - l.seen.y).abs() < NEAR && (q.bottom() - l.seen.bottom()).abs() < NEAR && q.w < l.seen.w * 1.8
+        let near = |a: f32, b: f32| (a - b).abs() < NEAR;
+        let side = match (near(q.x, m.x), near(q.right(), m.right())) {
+            (true, false) => Side::Left,
+            (false, true) => Side::Right,
+            _ => Side::Neither,
+        };
+        // A window that cannot be as low as a quarter reaches over the middle, but not from edge to edge.
+        let high = match (near(q.y, m.y), near(q.bottom(), m.bottom())) {
+            (true, false) => High::Top,
+            (false, true) => High::Bottom,
+            _ => High::Full,
+        };
+        Some((side, high))
     }
+}
+/// What is to be seen of a window.
+pub fn frame(h: isize) -> Option<Rect> {
+    let mut q = RECT::default();
+    unsafe { DwmGetWindowAttribute(hwnd(h), DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32).ok()? };
+    Some(from(q))
 }
 /// Bring it to where Windows can put it on a side of the right screen. `false`: it cannot be moved.
 pub fn prepare(h: isize, l: &Landing) -> bool {
@@ -322,12 +341,12 @@ pub fn prepare(h: isize, l: &Landing) -> bool {
     }
 }
 /// How wide the invisible edges of a window are can only be told once it is no longer maximised. So look again a moment
-/// after it was moved, and take away what is left between it and its half of the screen.
+/// after it was moved, and take away what is left between it and its part of the screen.
 pub fn settle(h: isize, l: &Landing) {
     unsafe {
         let w = hwnd(h);
         let (mut r, mut q) = (RECT::default(), RECT::default());
-        if !l.half || IsIconic(w).as_bool() || IsZoomed(w).as_bool() || GetWindowRect(w, &mut r).is_err() {
+        if l.zone.is_none() || IsIconic(w).as_bool() || IsZoomed(w).as_bool() || GetWindowRect(w, &mut r).is_err() {
             return;
         }
         if DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32).is_err() {

@@ -29,9 +29,10 @@ The first version of this fork. It has all of Smooth 0.4.1, what was added to th
 - The settings of Windows are one click away wherever those of Smooth are: in Home, in the quick settings and in the menu of the bar.
 - New versions come from this fork, so an update does not take away what is different here.
 - Each window in the switcher has a button that closes it, and the others stay.
-- Drag a window out of the switcher to the left or right edge of the screen and it takes that half; at the top it takes all of it.
-  It works for the pictures above the bar too.
+- Drag a window out of the switcher, or by its picture above the bar: at the left or right edge of the screen it takes that half, in a
+  corner a quarter, and at the middle of the top edge all of it. Below that edge a choice of layouts waits, such as two thirds beside one.
   Windows' own split screen does this, so it suggests a second window and both can be resized together.
+- The bar is as high as the taskbar of Windows. *Settings → General → Size* makes it larger again.
 - The window switcher is wide rather than square, and each picture has the shape of its window.
 - The icon under the pointer stands out: those next to it hardly grow any more.
 - When several apps play something, swipe sideways over the music with two fingers, or pull it aside with the mouse, to go from one to the

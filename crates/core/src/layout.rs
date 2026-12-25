@@ -27,24 +27,150 @@ pub fn row<K: Copy>(items: &[Item<K>], width: f32, gap: f32) -> Vec<Placed<K>> {
     out
 }
 
+/// A part of a screen: from where and how wide, in twelfths, and which half of the height.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Zone {
+    pub x: u8,
+    pub w: u8,
+    pub y: High,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum High {
+    Full,
+    Top,
+    Bottom,
+}
+const fn zone(x: u8, w: u8, y: High) -> Zone {
+    Zone { x, w, y }
+}
+impl Zone {
+    pub fn rect(self, work: Rect) -> Rect {
+        let x = |n: u8| (work.x + work.w * n as f32 / 12.0).round();
+        let mid = (work.y + work.h / 2.0).round();
+        let (top, bottom) = match self.y {
+            High::Full => (work.y, work.bottom()),
+            High::Top => (work.y, mid),
+            High::Bottom => (mid, work.bottom()),
+        };
+        rect(x(self.x), top, x(self.x + self.w) - x(self.x), bottom - top)
+    }
+    /// The side of the screen it is reached from.
+    fn side(self) -> Side {
+        if self.x > 0 && self.x + self.w == 12 {
+            Side::Right
+        } else {
+            Side::Left
+        }
+    }
+    /// Windows has keys for halves and quarters. The rest begins as one of those.
+    pub fn plain(self) -> bool {
+        self.w == 6 && (self.x == 0 || self.x == 6)
+    }
+    /// What to press next, with Win, so that Windows puts the window on the side and the height of this zone; nothing when
+    /// it is there. `now`: where Windows has it, if it has put it anywhere. One at a time: up maximises a window that is not
+    /// on a side yet, and down minimises it.
+    pub fn key(self, now: Option<(Side, High)>) -> Option<Arrow> {
+        match (now, self.y) {
+            (Some((s, y)), to) if s == self.side() => match (y, to) {
+                (a, b) if a == b => None,
+                // From a quarter back to the half first.
+                (High::Top, _) | (High::Full, High::Bottom) => Some(Arrow::Down),
+                (High::Bottom, _) | (High::Full, _) => Some(Arrow::Up),
+            },
+            // From the other side it first comes off.
+            _ => Some(if self.side() == Side::Left { Arrow::Left } else { Arrow::Right }),
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Left,
+    Right,
+    Neither,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Arrow {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+/// The ways to divide a screen that Windows offers too. `size`: the screen in units of the interface.
+pub fn divisions(size: (f32, f32)) -> &'static [&'static [Zone]] {
+    use High::*;
+    const WIDE: &[&[Zone]] = &[
+        &[zone(0, 6, Full), zone(6, 6, Full)],
+        &[zone(0, 8, Full), zone(8, 4, Full)],
+        &[zone(0, 4, Full), zone(4, 8, Full)],
+        &[zone(0, 6, Full), zone(6, 6, Top), zone(6, 6, Bottom)],
+        &[zone(0, 6, Top), zone(0, 6, Bottom), zone(6, 6, Full)],
+        &[zone(0, 6, Top), zone(6, 6, Top), zone(0, 6, Bottom), zone(6, 6, Bottom)],
+        &[zone(0, 4, Full), zone(4, 4, Full), zone(8, 4, Full)],
+        &[zone(0, 3, Full), zone(3, 6, Full), zone(9, 3, Full)],
+    ];
+    const TALL: &[&[Zone]] = &[
+        &[zone(0, 12, Top), zone(0, 12, Bottom)],
+        &[zone(0, 6, Full), zone(6, 6, Full)],
+        &[zone(0, 12, Top), zone(0, 6, Bottom), zone(6, 6, Bottom)],
+        &[zone(0, 6, Top), zone(6, 6, Top), zone(0, 6, Bottom), zone(6, 6, Bottom)],
+    ];
+    match size {
+        (w, h) if h > w => TALL,
+        // Three beside each other need the room.
+        (w, _) if w >= 1800.0 => WIDE,
+        _ => &WIDE[..6],
+    }
+}
+/// A small picture of each of them, side by side.
+pub const TILE: (f32, f32) = (76.0, 48.0);
+const PAD: f32 = 12.0;
+const BETWEEN: f32 = 18.0;
+pub fn chooser(n: usize) -> (f32, f32) {
+    (PAD * 2.0 + n as f32 * (TILE.0 + BETWEEN) - BETWEEN, PAD * 2.0 + TILE.1)
+}
+/// Where a zone of the picture number `n` is on it.
+pub fn small(n: usize, z: Zone) -> Rect {
+    z.rect(rect(PAD + n as f32 * (TILE.0 + BETWEEN), PAD, TILE.0, TILE.1)).inset(1.5, 1.5)
+}
+/// Which picture and which zone in it is at this point. What lies between two belongs to the nearer one.
+pub fn choose(all: &[&[Zone]], (x, y): (f32, f32)) -> Option<(usize, usize)> {
+    let (w, h) = chooser(all.len());
+    if !rect(0.0, 0.0, w, h).contains(x, y) {
+        return None;
+    }
+    let n = (((x - PAD + BETWEEN / 2.0) / (TILE.0 + BETWEEN)).max(0.0) as usize).min(all.len() - 1);
+    let far = |z: &Zone| {
+        let r = small(n, *z);
+        (r.x - x).max(x - r.right()).max(0.0).hypot((r.y - y).max(y - r.bottom()).max(0.0))
+    };
+    let k = (0..all[n].len()).min_by(|a, b| far(&all[n][*a]).total_cmp(&far(&all[n][*b])))?;
+    Some((n, k))
+}
+
 /// The part of a screen a window takes when it is let go near an edge.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Snap {
-    /// The left or the right half.
-    Half(Rect),
+    /// At the sides half of it, in the corners a quarter.
+    Zone(Zone),
     /// At the top: all of it.
     Whole,
 }
 /// `work`: the screen without the bar. The sides are generous, since that is where most windows are taken; the top is not,
 /// or one could not move a window up there.
 pub fn snap(at: (f32, f32), work: Rect) -> Option<Snap> {
-    let (side, half) = (work.w * 0.1, (work.w / 2.0).round());
-    match at {
-        (x, _) if x < work.x + side => Some(Snap::Half(rect(work.x, work.y, half, work.h))),
-        (x, _) if x >= work.right() - side => Some(Snap::Half(rect(work.x + half, work.y, work.w - half, work.h))),
-        (_, y) if y < work.y + work.h * 0.03 => Some(Snap::Whole),
-        _ => None,
-    }
+    let (side, corner) = (work.w * 0.1, work.h * 0.2);
+    let x = match at.0 {
+        x if x < work.x + side => 0,
+        x if x >= work.right() - side => 6,
+        _ => return (at.1 < work.y + work.h * 0.03).then_some(Snap::Whole),
+    };
+    let y = match at.1 {
+        y if y < work.y + corner => High::Top,
+        y if y >= work.bottom() - corner => High::Bottom,
+        _ => High::Full,
+    };
+    Some(Snap::Zone(zone(x, 6, y)))
 }
 
 /// Pictures of the given shapes (width over height) side by side in rows, as wide as there is room before another row
@@ -154,10 +280,64 @@ mod tests {
         // Also on a screen to the left of the main one, and one with an odd width.
         for work in [rect(0.0, 0.0, 1920.0, 1130.0), rect(-1367.0, 40.0, 1367.0, 700.0)] {
             let at = |x: f32, y: f32| snap((work.x + work.w * x, work.y + work.h * y), work);
-            let (Some(Snap::Half(l)), Some(Snap::Half(r))) = (at(0.02, 0.5), at(0.98, 0.5)) else { panic!("no halves") };
+            let (Some(Snap::Zone(l)), Some(Snap::Zone(r))) = (at(0.02, 0.5), at(0.98, 0.5)) else { panic!("no halves") };
+            let (l, r) = (l.rect(work), r.rect(work));
             assert_eq!((l.x, r.right(), l.right()), (work.x, work.right(), r.x), "nothing between them, nothing left over");
             assert_eq!((l.h, r.h), (work.h, work.h));
             assert_eq!((at(0.5, 0.01), at(0.5, 0.5), at(0.2, 0.9)), (Some(Snap::Whole), None, None));
+            let quarter = |x, y| Some(Snap::Zone(zone(x, 6, y)));
+            assert_eq!([at(0.0, 0.0), at(0.99, 0.1), at(0.05, 0.9), at(1.0, 1.0)], [quarter(0, High::Top), quarter(6, High::Top), quarter(0, High::Bottom), quarter(6, High::Bottom)]);
+        }
+    }
+    #[test]
+    fn divisions_fill_the_screen() {
+        for (size, n) in [((1534.0, 958.0), 6), ((1920.0, 1080.0), 8), ((1080.0, 1920.0), 4)] {
+            let all = divisions(size);
+            assert_eq!(all.len(), n);
+            let work = rect(-1367.0, 13.0, 1367.0, 701.0);
+            for (i, d) in all.iter().enumerate() {
+                let sum: f32 = d.iter().map(|z| z.rect(work)).map(|r| r.w * r.h).sum();
+                assert!((sum - work.w * work.h).abs() < 1.0, "{d:?}");
+                for (k, z) in d.iter().enumerate() {
+                    let r = small(i, *z);
+                    assert_eq!(choose(all, (r.cx(), r.cy())), Some((i, k)));
+                }
+            }
+            let (w, h) = chooser(n);
+            assert!(choose(all, (1.0, 1.0)) == Some((0, 0)) && choose(all, (w + 1.0, 5.0)).is_none() && choose(all, (5.0, h + 1.0)).is_none());
+        }
+    }
+    #[test]
+    fn keys_lead_to_every_zone() {
+        // What Windows 11 does with Win and an arrow.
+        type At = Option<(Side, High)>;
+        let press = |at: At, k: Arrow| -> At {
+            use {Arrow::*, High::*};
+            match (at, k) {
+                (None, Left) => Some((Side::Left, Full)),
+                (None, Right) => Some((Side::Right, Full)),
+                (Some((Side::Left, _)), Right) | (Some((Side::Right, _)), Left) => None,
+                (Some((s, Full)), Up) => Some((s, Top)),
+                (Some((s, Full)), Down) => Some((s, Bottom)),
+                (Some((s, Top)), Down) | (Some((s, Bottom)), Up) => Some((s, Full)),
+                (at, _) => at,
+            }
+        };
+        let highs = [High::Full, High::Top, High::Bottom];
+        let from: Vec<At> = [Side::Left, Side::Right].iter().flat_map(|s| highs.map(|h| Some((*s, h)))).chain([None]).collect();
+        for d in [divisions((1920.0, 1080.0)), divisions((1080.0, 1920.0))].concat() {
+            for z in d {
+                for at in &from {
+                    let (mut at, mut n) = (*at, 0);
+                    while let Some(k) = z.key(at) {
+                        assert!(at.is_some() || matches!(k, Arrow::Left | Arrow::Right));
+                        at = press(at, k);
+                        n += 1;
+                        assert!(n < 4, "{z:?}");
+                    }
+                    assert_eq!(at, Some((z.side(), z.y)));
+                }
+            }
         }
     }
     #[test]

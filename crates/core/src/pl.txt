@@ -512,3 +512,4 @@ On a beat = W rytm
 The waves change sides, or swell and sink back = Fale przechodzą na drugą stronę albo rosną i opadają
 Swing = Kołysanie
 Pulse = Pulsowanie
+Divide the screen = Podziel ekran

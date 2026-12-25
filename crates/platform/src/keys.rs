@@ -1,6 +1,7 @@
 //! The keys the shell answers instead of Windows. The hook has a thread to itself: whatever the
 //! rest of the program does, typing stays immediate.
 use crate::Post;
+use smooth_core::layout::Arrow;
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use windows::Win32::Foundation::*;
@@ -230,7 +231,7 @@ fn mask_key() {
 
 fn press(v: VIRTUAL_KEY, up: bool) -> INPUT {
     let mut flags = if up { KEYEVENTF_KEYUP } else { Default::default() };
-    if matches!(v, VK_LEFT | VK_RIGHT) {
+    if matches!(v, VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN) {
         // The arrows, not those of the number pad.
         flags |= KEYEVENTF_EXTENDEDKEY;
     }
@@ -243,10 +244,15 @@ pub fn paste() {
     }
 }
 /// Press Win and an arrow for the user: Windows itself then puts the window in front on that side.
-pub fn snap(left: bool) {
-    let side = if left { VK_LEFT } else { VK_RIGHT };
+pub fn snap(to: Arrow) {
+    let k = match to {
+        Arrow::Left => VK_LEFT,
+        Arrow::Right => VK_RIGHT,
+        Arrow::Up => VK_UP,
+        Arrow::Down => VK_DOWN,
+    };
     unsafe {
-        SendInput(&[press(VK_LWIN, false), press(side, false), press(side, true), press(VK_LWIN, true)], size_of::<INPUT>() as i32);
+        SendInput(&[press(VK_LWIN, false), press(k, false), press(k, true), press(VK_LWIN, true)], size_of::<INPUT>() as i32);
     }
 }
 /// Is something held down that would turn Ctrl+V into something else, or Enter, which would repeat?
