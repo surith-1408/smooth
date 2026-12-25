@@ -329,8 +329,7 @@ mod tests {
             for z in d {
                 for at in &from {
                     let (mut at, mut n) = (*at, 0);
-                    loop {
-                        let Some(k) = z.key(at) else { break };
+                    while let Some(k) = z.key(at) {
                         assert!(at.is_some() || matches!(k, Arrow::Left | Arrow::Right));
                         at = press(at, k);
                         n += 1;
