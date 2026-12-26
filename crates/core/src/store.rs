@@ -3,7 +3,8 @@ use crate::date::Date;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{channel, SendError, Sender};
 
 /// The text of a file, or `None` if there is no such file. What the program cannot read it would
 /// replace with the next save, so a file that is busy is tried again, and one that is not proper
@@ -55,6 +56,57 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     f.sync_all()?;
     drop(f);
     std::fs::rename(&tmp, path)
+}
+
+/// Writes files one after the other on a thread of its own, so that nothing on the screen waits for the disk.
+pub struct Writer(Sender<Job>);
+enum Job {
+    Write(PathBuf, Vec<u8>),
+    /// Says when everything before it is done.
+    Done(Sender<()>),
+}
+impl Writer {
+    /// `failed` hears, on that thread, which file could not be written.
+    pub fn new(failed: impl Fn(&Path) + Send + 'static) -> Writer {
+        let (to, jobs) = channel();
+        // Without the thread `write` does it by itself.
+        let _ = std::thread::Builder::new().name("writer".into()).spawn(move || {
+            for job in jobs {
+                match job {
+                    Job::Write(path, bytes) => {
+                        if write_atomic(&path, &bytes).is_err() {
+                            failed(&path);
+                        }
+                    }
+                    Job::Done(to) => drop(to.send(())),
+                }
+            }
+        });
+        Writer(to)
+    }
+    /// An error here is one of the disk too: there was no thread to leave it to.
+    pub fn write(&self, path: PathBuf, bytes: Vec<u8>) -> std::io::Result<()> {
+        match self.0.send(Job::Write(path, bytes)) {
+            Err(SendError(Job::Write(path, bytes))) => write_atomic(&path, &bytes),
+            _ => Ok(()),
+        }
+    }
+    pub fn save<T: Serialize>(&self, path: PathBuf, value: &T) -> std::io::Result<()> {
+        self.write(path, serde_json::to_vec_pretty(value)?)
+    }
+    /// Wait until everything is written. For the end of the program.
+    pub fn finish(&self) {
+        let (to, done) = channel();
+        if self.0.send(Job::Done(to)).is_ok() {
+            let _ = done.recv();
+        }
+    }
+}
+impl Drop for Writer {
+    /// Also after a panic nothing that was to be written is lost.
+    fn drop(&mut self) {
+        self.finish();
+    }
 }
 
 /// A timer that outlives a restart of the program.
@@ -133,9 +185,43 @@ impl ScreenTime {
     }
 }
 
+/// Smooth is removed and the settings stay: what nobody would miss goes, copies of what is elsewhere and notes of the program to itself.
+pub fn forget(dir: &Path) {
+    for f in ["claude.json", "crash.txt", "update.json", "timer.json"] {
+        let _ = std::fs::remove_file(dir.join(f));
+    }
+    let _ = std::fs::remove_dir_all(dir.join("calendars"));
+    // Only goes if nothing is left in it.
+    let _ = std::fs::remove_dir(dir);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_last_of_many_writes_stays() {
+        let dir = std::env::temp_dir().join(format!("smooth-writer-{}", std::process::id()));
+        let (to, failed) = channel();
+        let w = Writer::new(move |p| to.send(p.to_path_buf()).unwrap());
+        for n in 0..20 {
+            w.save(dir.join("a.json"), &n).unwrap();
+        }
+        w.write(dir.join("b.txt"), b"b".to_vec()).unwrap();
+        w.finish();
+        assert_eq!(load::<i32>(&dir.join("a.json")), 19);
+        assert_eq!(read(&dir.join("b.txt")).as_deref(), Some("b"));
+        assert!(failed.try_recv().is_err());
+        // A file cannot be the folder of another.
+        let bad = dir.join("b.txt").join("c.json");
+        w.save(bad.clone(), &1).unwrap();
+        w.finish();
+        assert_eq!(failed.try_recv(), Ok(bad));
+        // Going away waits too.
+        w.save(dir.join("a.json"), &7).unwrap();
+        drop(w);
+        assert_eq!(load::<i32>(&dir.join("a.json")), 7);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     #[test]
     fn a_timer_goes_on() {
         let t = KeptTimer { total: 600, left: 90_000, at: 1000, paused: false, focus: true };
@@ -147,6 +233,21 @@ mod tests {
     fn to_dos_of_earlier_versions_stay_to_dos() {
         let t: Todo = serde_json::from_str(r#"{"text":"x","done":false,"day":{"y":2026,"m":1,"d":2}}"#).unwrap();
         assert_eq!(t, Todo::new("x".into(), Date::new(2026, 1, 2)));
+    }
+    #[test]
+    fn forgets_only_what_is_not_the_users() {
+        let dir = std::env::temp_dir().join(format!("smooth-forget-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("calendars")).unwrap();
+        for f in ["claude.json", "crash.txt", "update.json", "calendars/a.ics", "config.toml", "todos.json"] {
+            std::fs::write(dir.join(f), "x").unwrap();
+        }
+        forget(&dir);
+        let mut left: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).collect();
+        left.sort();
+        assert_eq!(left, ["config.toml", "todos.json"]);
+        left.iter().for_each(|f| std::fs::remove_file(dir.join(f)).unwrap());
+        forget(&dir);
+        assert!(!dir.exists(), "an empty folder is of no use to anyone");
     }
     #[test]
     fn broken_file_is_kept() {

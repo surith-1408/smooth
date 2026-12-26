@@ -29,6 +29,17 @@ pub struct Cx<'a> {
 }
 
 const TILE: f32 = 480.0;
+/// Where strip `i` begins and how high it is. It ends on a whole pixel, or two strips would share one,
+/// and what is translucent would show a line there.
+fn strip(i: i32, total: f32, k: f32) -> (f32, f32) {
+    let tile = tile(k);
+    let y = i as f32 * tile;
+    // A hair less than whole pixels, as layers round up.
+    (y, (tile - 0.01 / k).min(total - y).max(1.0))
+}
+fn tile(k: f32) -> f32 {
+    (TILE * k).round() / k
+}
 /// How much an icon grows right under the pointer.
 const GROWTH: f32 = 1.4;
 /// How near its middle the pointer has to be for that, and from where on an icon stays as it is. The next one is
@@ -89,9 +100,10 @@ impl Body {
     }
     fn paint(&mut self, cx: &Cx, w: &What, again: bool) -> Result<()> {
         let k = cx.scale;
-        let last = ((self.total / TILE).ceil() as i32 - 1).max(0);
-        let from = (((self.scroll - TILE * 0.5) / TILE).floor() as i32).clamp(0, last);
-        let to = (((self.scroll + self.area.h + TILE * 0.5) / TILE).floor() as i32).clamp(0, last);
+        let tile = tile(k);
+        let last = ((self.total / tile).ceil() as i32 - 1).max(0);
+        let from = (((self.scroll - tile * 0.5) / tile).floor() as i32).clamp(0, last);
+        let to = (((self.scroll + self.area.h + tile * 0.5) / tile).floor() as i32).clamp(0, last);
         let kids = self.scroller.Children()?;
         self.strips.retain(|i, l| {
             let keep = (from - !again as i32..=to + !again as i32).contains(i);
@@ -104,8 +116,7 @@ impl Body {
             if self.strips.contains_key(&i) && !again {
                 continue;
             }
-            let y = i as f32 * TILE;
-            let h = TILE.min(self.total - y).max(1.0);
+            let (y, h) = strip(i, self.total, k);
             let fresh = !self.strips.contains_key(&i);
             if fresh {
                 self.strips.insert(i, cx.gfx.layer()?);
@@ -935,20 +946,27 @@ impl Surface {
             self.key = key;
             let ring = self.page.ring.as_ref().and_then(|f| f.at());
             let mut next = Page::new(cx, &self.glass)?;
-            // The selection frame crosses over from the old page.
-            if let Some(at) = ring {
-                let f = Frame::new(cx.gfx, (px(r, cx.scale).w, px(r, cx.scale).h), (2.0 * cx.scale).round(), cx.st.pal.accent)?;
-                f.go(at, 12.0 * cx.scale, None, Duration::ZERO)?;
-                next.root.Children()?.InsertAtTop(&f.visual)?;
-                next.size = px(r, cx.scale);
-                self.glass.pin(&next.root, next.size.w, next.size.h)?;
-                self.glass.pin(&next.above, next.size.w, next.size.h)?;
-                self.glass.pin(&next.foot, next.size.w, next.size.h)?;
-                next.ring = Some(f);
-            }
-            next.paint(cx, &self.glass, what, r, false)?;
+            let mut fill = || -> Result<()> {
+                // The selection frame crosses over from the old page.
+                if let Some(at) = ring {
+                    let f = Frame::new(cx.gfx, (px(r, cx.scale).w, px(r, cx.scale).h), (2.0 * cx.scale).round(), cx.st.pal.accent)?;
+                    f.go(at, 12.0 * cx.scale, None, Duration::ZERO)?;
+                    next.root.Children()?.InsertAtTop(&f.visual)?;
+                    next.size = px(r, cx.scale);
+                    self.glass.pin(&next.root, next.size.w, next.size.h)?;
+                    self.glass.pin(&next.above, next.size.w, next.size.h)?;
+                    self.glass.pin(&next.foot, next.size.w, next.size.h)?;
+                    next.ring = Some(f);
+                }
+                next.paint(cx, &self.glass, what, r, false)
+            };
+            // Half a page must not stay behind.
+            fill().inspect_err(|_| next.remove(&self.glass))?;
             let (out, into) = (cx.motion.content_out(), cx.motion.content_in());
-            if !into.is_zero() {
+            let enter = || -> Result<()> {
+                if into.is_zero() {
+                    return Ok(());
+                }
                 let (ax, ay) = self.glass.anchor();
                 for v in [&next.root, &next.above, &next.foot] {
                     fade(v, Some(0.0), 1.0, into, out.mul_f32(0.5))?;
@@ -956,10 +974,14 @@ impl Surface {
                     v.SetCenterPoint(Vector3 { X: next.size.w * ax, Y: next.size.h * ay, Z: 0.0 })?;
                     zoom(v, Some(0.95), 1.0, into * 3)?;
                 }
-            }
+                Ok(())
+            };
+            // The pages change places even if they do not move: one of them would stay for good.
+            let entered = enter();
             let was = std::mem::replace(&mut self.page, next);
-            was.leave(out)?;
+            let left = was.leave(out);
             self.old.push((was, Instant::now() + out));
+            entered.and(left)?;
         } else if sized || other || dirty & views::topics(what) != 0 {
             self.page.paint(cx, &self.glass, what, r, false)?;
             if sized && !other && *what == What::Home {
@@ -979,8 +1001,8 @@ impl Surface {
             p.remove(&self.glass);
         }
         let mut next = Page::new(cx, &self.glass)?;
-        next.paint(cx, &self.glass, &self.what, self.rect, false)?;
-        next.resume(cx, &self.what, self.page.scrolled())?;
+        next.paint(cx, &self.glass, &self.what, self.rect, false).inspect_err(|_| next.remove(&self.glass))?;
+        next.resume(cx, &self.what, self.page.scrolled()).inspect_err(|_| next.remove(&self.glass))?;
         std::mem::replace(&mut self.page, next).remove(&self.glass);
         Ok(())
     }
@@ -999,5 +1021,24 @@ impl Surface {
         let a = self.glass.tick(now).ok().flatten();
         let b = self.page.tick(now);
         self.old.iter().map(|o| o.1).chain(a).chain(b).min()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn strips_meet_without_sharing_a_pixel() {
+        for screen in [1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 3.0] {
+            for size in [0.88, 1.0, 1.14, 1.3] {
+                let k: f32 = screen * size;
+                for i in 0..20 {
+                    let (y, h) = strip(i, 1e5, k);
+                    let next = strip(i + 1, 1e5, k).0;
+                    assert_eq!((y * k).round() + (h * k).ceil(), (next * k).round(), "strip {i} at {k}");
+                    assert!(((y * k) - (y * k).round()).abs() < 0.01);
+                }
+            }
+        }
     }
 }

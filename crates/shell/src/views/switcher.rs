@@ -60,13 +60,44 @@ pub fn draw(ui: &mut Ui) {
         let shot = rect(r.x + 7.0, r.y + 30.0, r.w - 14.0, r.h - 37.0);
         ui.p.fill(shot, 11.0, c.card);
         if win.minimized {
+            // The window manager keeps the last picture of it, which covers this. One that was never open has none.
             ui.picture(&IconRef::App(id), shot.center(48.0, 48.0));
-        } else {
-            ui.out.thumbs.push((*hwnd, shot));
         }
+        ui.out.thumbs.push((*hwnd, shot));
     }
     // After all windows, so that these keep their order for the arrow keys.
     for (r, name, hwnd) in closes {
         ui.icon_button(r, g::CLOSE, &name, Act::CloseWindow(hwnd));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn minimized_windows_have_a_picture_too() {
+        use windows::Win32::System::WinRT::*;
+        // The compositor wants one on its thread.
+        let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
+        let _queue = unsafe { CreateDispatcherQueueController(queue) }.unwrap();
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        for (hwnd, minimized) in [(1, false), (2, true)] {
+            st.wins.push(smooth_platform::wins::Win { hwnd, title: "Files".into(), aumid: String::new(), exe: String::new(), pid: 1, minimized, monitor: 0 });
+            st.switch.push(hwnd);
+        }
+        let ctx = Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1080.0 };
+        let (w, h) = size(&st, ctx);
+        let mut shown = vec![];
+        let gfx = smooth_compose::Gfx::new().unwrap();
+        gfx.offscreen(w.ceil() as u32, h.ceil() as u32, 1.0, |p| {
+            p.inner(rect(0.0, 0.0, w, h), |p| {
+                let mut ui = Ui::new(p, &st, ctx);
+                draw(&mut ui);
+                shown = ui.out.thumbs.iter().map(|t| t.0).collect();
+            })
+        })
+        .unwrap();
+        assert_eq!(shown, [1, 2]);
     }
 }
