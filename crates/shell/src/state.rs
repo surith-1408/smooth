@@ -660,8 +660,8 @@ impl State {
             .map(|e| (if e.all_day { a } else { e.start }, if e.all_day { b } else { e.end }, e.title.clone(), e.place.clone(), None))
             .collect();
         v.extend(self.own.iter().enumerate().filter(|(_, e)| e.start >= a && e.start < b).map(|(i, e)| (e.start, e.start, e.title.clone(), String::new(), Some(i))));
-        v.sort_by(|a, b| a.0.cmp(&b.0).then(a.2.cmp(&b.2)));
-        // The same event in two calendars is one event.
+        v.sort_by(|a, b| (a.0, &a.2, a.1, &a.3).cmp(&(b.0, &b.2, b.1, &b.3)));
+        // The same event in two calendars is one event, but only if everything about it is the same.
         v.dedup_by(|a, b| a.4.is_none() && b.4.is_none() && (a.0, a.1, &a.2, &a.3) == (b.0, b.1, &b.2, &b.3));
         v
     }
@@ -708,5 +708,8 @@ mod tests {
         assert!(st.agenda(d.add(2)).is_empty());
         st.events.push(st.events[0].clone());
         assert_eq!(st.agenda(d).len(), 1, "in two calendars, but one event");
+        let talk = |place: &str, hours: i64| Event { title: "Talk".into(), place: place.into(), start: d.at(720), end: d.at(720 + hours * 60), all_day: false };
+        st.events = vec![talk("Room 309", 2), talk("Room 300", 1), talk("Room 300", 2)];
+        assert_eq!(st.agenda(d).len(), 3, "another room or another length is another event");
     }
 }

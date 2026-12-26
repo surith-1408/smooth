@@ -470,10 +470,12 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
             ui.right(&format!("+{}", hidden - from), r.cut_right(34.0).inset(6.0, 0.0), 12.0, 600, c.dim);
         }
         r.cut_right(8.0);
-        let w = ui.p.measure(title, 13.0, 400).min(r.w);
-        ui.text(title, r, 13.0, 400, if past { c.dim } else { c.text });
-        if !place.is_empty() && r.w - w > 60.0 {
-            ui.text(place, rect(r.x + w + 10.0, r.y, r.w - w - 18.0, r.h), 12.0, 400, c.faint);
+        // Two events can differ only in the room, so the title gives way to it.
+        let room = if place.is_empty() { 0.0 } else { ui.p.measure(place, 12.0, 400).ceil().min(r.w * 0.4) + 10.0 };
+        let w = ui.p.measure(title, 13.0, 400).ceil().min(r.w - room);
+        ui.text(title, rect(r.x, r.y, w, r.h), 13.0, 400, if past { c.dim } else { c.text });
+        if room > 0.0 {
+            ui.text(place, rect(r.x + w + 10.0, r.y, room - 10.0, r.h), 12.0, 400, c.faint);
         }
     }
     field.cut_top(8.0);
