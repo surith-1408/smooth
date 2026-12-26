@@ -75,18 +75,19 @@ jobs:
           Start-Process powershell.exe -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-Command',"[void][Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager,Windows.Media,ContentType=WindowsRuntime]; Add-Type -AssemblyName System.Runtime.WindowsRuntime; `$o=[Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync(); `$f=([System.WindowsRuntimeSystemExtensions].GetMethods() | ? { `$_.Name -eq 'AsTask' -and `$_.GetParameters().Count -eq 1 -and `$_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation``1' })[0].MakeGenericMethod([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]); `$t=`$f.Invoke(`$null,@(`$o)); `$t.Wait(); 'SESSIONS '+@(`$t.Result.GetSessions()).Count" -RedirectStandardOutput "$env:TEMP\n.txt"; Get-Content "$env:TEMP\n.txt"
           $p=Start-Process target\release\smooth.exe -PassThru; Start-Sleep 14
           function crop2($n){ $i=New-Object System.Drawing.Bitmap 1500,1080; $q=[System.Drawing.Graphics]::FromImage($i); $q.CopyFromScreen(210,0,0,0,$i.Size); $j=New-Object System.Drawing.Bitmap $i,1125,810; $s=New-Object IO.MemoryStream; $j.Save($s,[System.Drawing.Imaging.ImageFormat]::Png); "IMG $n " + [Convert]::ToBase64String($s.ToArray()) }
-          function pill($n){ $e=@(names | Select-String '^NAME (First song|Second song|Home) ' | Select-Object -First 1); "AT $n $e" }
-          function side($d){ $r=find @('First song*','Second song*','Home'); if($r){ [M]::SetCursorPos([int]($r.X+$r.Width/2),[int]($r.Y+$r.Height/2))|Out-Null; Start-Sleep 1; [M]::mouse_event(0x1000,0,0,$d,[UIntPtr]::Zero); Start-Sleep 2 } }
-          pill 'start'; crop2 'p0'
-          side 120; pill 'swipe right'; side 120; pill 'again'; side -120; pill 'left'; crop2 'p1'
-          $d=play 'Second song'; Start-Sleep 6; pill 'two songs'
-          side 120; pill 'swipe 1'; side 120; pill 'swipe 2'; side 120; pill 'swipe 3'; side -120; pill 'back'; crop2 'p2'
-          [M]::SetCursorPos(200,300)|Out-Null; Start-Sleep 1
-          press 'First song*'; press 'Second song*'; press 'Whole month'
-          $r=find @('Later'); [M]::SetCursorPos([int]($r.X-200),[int]($r.Y+130))|Out-Null; Start-Sleep 1
-          foreach($k in 1..4){ [M]::mouse_event(0x800,0,0,-120,[UIntPtr]::Zero); Start-Sleep -Milliseconds 200 }; Start-Sleep 1; crop2 'g0'
-          foreach($k in 1..8){ [M]::mouse_event(0x800,0,0,120,[UIntPtr]::Zero) }
-          foreach($k in 1..5){ crop2 "z$k" }
-          Start-Sleep 1; crop2 'g1'
+          $k='HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\FlyoutMenuSettings'
+          New-Item $k -Force | Out-Null
+          "AT hibernation $(powercfg /h on 2>&1)"; powercfg /a
+          function menu($n,$sleep,$hib,$lock){ Set-ItemProperty $k ShowSleepOption $sleep -Type DWord; Set-ItemProperty $k ShowHibernateOption $hib -Type DWord; Set-ItemProperty $k ShowLockOption $lock -Type DWord
+            press 'Start*'; press 'Power'; Start-Sleep 1; "AT $n sleep=$sleep hibernate=$hib lock=$lock"; names | Select-String '^NAME (Lock|Sleep|Hibernate|Shut down|Restart|Sign out) '; crop2 $n; esc; esc; esc }
+          menu 'w1' 1 1 1
+          menu 'w2' 0 0 0
+          menu 'w3' 1 0 1
+          function vol($n,$d){ $r=find @('First song*','Home'); [M]::SetCursorPos([int]($r.X+$r.Width/2),[int]($r.Y+$r.Height/2))|Out-Null; Start-Sleep -Milliseconds 400; foreach($q in 1..6){ [M]::mouse_event(0x800,0,0,$d,[UIntPtr]::Zero); Start-Sleep -Milliseconds 60 }; Start-Sleep -Milliseconds 500; crop2 $n; Start-Sleep 2 }
+          vol 'v1' 120; vol 'v2' -120
+          press 'Home, *'; press 'First song*'; press 'Smooth settings'; press 'Bar'; crop2 'v3'
+          press 'Reverse volume scrolling'; crop2 'v4'; esc; esc; Start-Sleep 1
+          Get-Content "$env:SMOOTH_HOME\config.toml" | Select-String volume
+          vol 'v5' 120; vol 'v6' -120
           if(Test-Path "$env:SMOOTH_HOME\crash.txt"){ "CRASH"; Get-Content "$env:SMOOTH_HOME\crash.txt" }
           exit 0
