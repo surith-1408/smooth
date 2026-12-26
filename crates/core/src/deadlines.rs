@@ -23,6 +23,24 @@ pub fn is_canvas(url: &str) -> bool {
     path.starts_with("feeds/calendars/") && (host.contains("canvas") || host.ends_with(".instructure.com"))
 }
 
+/// What to call a calendar: the service it comes from, or the site.
+pub fn source(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |x| x.1).to_lowercase();
+    let host = rest.split('/').next().unwrap_or("").trim_start_matches("www.");
+    let on = |site: &str| host == site || host.strip_suffix(site).is_some_and(|h| h.ends_with('.'));
+    if is_canvas(url) {
+        "Canvas".into()
+    } else if ["office365.com", "office.com", "outlook.com", "live.com"].into_iter().any(on) {
+        "Outlook".into()
+    } else if on("google.com") {
+        "Google".into()
+    } else if on("icloud.com") {
+        "iCloud".into()
+    } else {
+        host.into()
+    }
+}
+
 /// The deadlines of one calendar. Canvas says which entries are assignments, and only those count there. In any other
 /// calendar every event does.
 pub fn find(events: &[Event], now: i64) -> Vec<Found> {
@@ -112,6 +130,16 @@ mod tests {
         assert!(is_canvas("https://school.instructure.com/feeds/calendars/user_x.ics"));
         assert!(!is_canvas("https://outlook.office365.com/owa/calendar/x/calendar.ics"));
         assert!(!is_canvas("https://example.com/canvas/feeds/calendars/x.ics"));
+    }
+    #[test]
+    fn calendars_have_names() {
+        let of = |u: &str| source(u);
+        assert_eq!(of("https://canvas.example.ac.uk/feeds/calendars/user_x.ics"), "Canvas");
+        assert_eq!(of("https://outlook.office365.com/owa/calendar/x/calendar.ics"), "Outlook");
+        assert_eq!(of("https://calendar.google.com/calendar/ical/x/basic.ics"), "Google");
+        assert_eq!(of("https://p01-caldav.icloud.com/published/2/x"), "iCloud");
+        assert_eq!(of("https://www.example.org/a.ics"), "example.org");
+        assert_eq!(of("https://notgoogle.com/a.ics"), "notgoogle.com");
     }
     #[test]
     fn only_assignments_count_in_canvas() {

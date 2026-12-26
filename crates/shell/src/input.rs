@@ -724,19 +724,28 @@ impl App {
             }
             return;
         }
-        let rolls = self.screens[n].surface(slot).is_some_and(|s| s.local(x, y).zip(s.page.out.rolls).is_some_and(|((x, y), r)| r.contains(x, y)));
-        let steps = (self.turned + delta) / 120;
-        if let Some(to) = crate::views::home::turn(&self.st, self.screens[n].ctx, steps).filter(|_| rolls) {
-            self.turned += delta - steps * 120;
-            if to != (self.st.agenda_more, self.st.agenda_from) {
-                (self.st.agenda_more, self.st.agenda_from) = to;
+        let by = -delta as f32 / 120.0 * NOTCH;
+        // The calendar has a scroll of its own: first the panel grows, then what is in it moves.
+        let at = self.screens[n].surface(slot).filter(|s| s.local(x, y).zip(s.page.out.rolls).is_some_and(|((x, y), r)| r.contains(x, y))).map(|s| s.page.scrolled().1);
+        if let Some(at) = at {
+            let (more, by) = crate::views::home::turn(&self.st, self.screens[n].ctx, by, at);
+            if more != self.st.agenda_more {
+                self.st.agenda_more = more;
                 self.dirty |= topic::VIEW;
             }
+            if by != 0.0 {
+                let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
+                    let what = s.what.clone();
+                    s.page.roll(cx, &what, by)
+                });
+            }
+            self.hover = None;
+            self.point(n, Some((x, y)));
             return;
         }
         let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
             let what = s.what.clone();
-            s.page.scroll(cx, &what, -delta as f32 / 120.0 * NOTCH)
+            s.page.scroll(cx, &what, by)
         });
         self.hover = None;
         self.point(n, Some((x, y)));

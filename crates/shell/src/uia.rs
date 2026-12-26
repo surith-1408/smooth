@@ -74,6 +74,8 @@ fn snap(win: isize) -> Rc<Snap> {
 
 // Numbers for places: the surface, whether it is the scrolled part, and which one in it.
 const GROUP: usize = 0x7ffff;
+/// Set in the number of a place in the second scrolled part.
+const LOW: usize = 0x20000;
 fn surface_no(s: Slot) -> usize {
     match s {
         Slot::Menu => 1,
@@ -86,6 +88,7 @@ fn encode(s: Slot, p: Place) -> usize {
     let (body, n) = match p {
         Place::Chrome(n) => (0, n),
         Place::Body(n) => (1, n),
+        Place::Low(n) => (1, n | LOW),
     };
     surface_no(s) << 20 | body << 19 | (n & 0x3ffff)
 }
@@ -97,7 +100,12 @@ pub fn decode(id: usize) -> Option<(Slot, Place)> {
         n => Slot::Bar(*Island::ALL.get(n.checked_sub(4)?)?),
     };
     let n = id & 0x3ffff;
-    Some((slot, if id >> 19 & 1 == 1 { Place::Body(n) } else { Place::Chrome(n) }))
+    let place = match id >> 19 & 1 {
+        0 => Place::Chrome(n),
+        _ if n & LOW != 0 => Place::Low(n & !LOW),
+        _ => Place::Body(n),
+    };
+    Some((slot, place))
 }
 
 /// Copy what is shown now.
@@ -121,7 +129,7 @@ pub fn publish(a: &App) {
                 if field.is_some() && field == a.st.field {
                     out.focus = id;
                 }
-                let hidden = matches!(p, Place::Body(_)) && !f.page.in_view(r);
+                let hidden = !f.page.in_view(p, r);
                 out.nodes.push(Node {
                     id,
                     parent: group,
@@ -464,7 +472,7 @@ mod tests {
     fn numbers_lead_back_to_places() {
         let slots = [Slot::Menu, Slot::Sheet, Slot::Pop].into_iter().chain(Island::ALL.iter().map(|i| Slot::Bar(*i)));
         for s in slots {
-            for p in [Place::Chrome(0), Place::Chrome(7), Place::Body(0), Place::Body(900)] {
+            for p in [Place::Chrome(0), Place::Chrome(7), Place::Body(0), Place::Body(900), Place::Low(0), Place::Low(900)] {
                 assert_eq!(decode(encode(s, p)), Some((s, p)));
             }
         }

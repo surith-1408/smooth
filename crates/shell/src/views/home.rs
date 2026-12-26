@@ -33,55 +33,54 @@ fn weeks(st: &State) -> usize {
 const EVENT: f32 = 40.0;
 /// The height of one week.
 const WEEK: f32 = 38.0;
-/// How many events are in sight before anyone scrolls.
-const EVENTS: usize = 2;
-/// How many the list above leaves room for, so that scrolling can make the panel taller.
-const GROWN: usize = 5;
-/// How tall the list above the calendar is, how many events have room below it, and how many when the panel is
-/// as tall as the screen lets it be.
+/// The space for events before anyone scrolls. Half an event more than fits shows that there is more to come.
+const EVENTS: f32 = 2.5 * EVENT;
+/// What the list above leaves room for, so that scrolling can make the panel taller.
+const GROWN: f32 = 5.0 * EVENT;
+/// How tall the list above the calendar is, how much room the events have below it, and how much when the panel is as
+/// tall as the screen lets it be.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Fit {
     list: f32,
-    events: usize,
-    most: usize,
+    events: f32,
+    most: f32,
 }
 /// How the panel shares out its height. The list gives way first, and the line to add an event is never covered.
 /// None of it depends on the day: a calendar that moves while you click through it cannot be clicked.
 fn fit(room: f32, tabs: bool) -> Fit {
-    let list = if tabs { (room - GROWN as f32 * EVENT).clamp(120.0, LIST) } else { 0.0 };
-    let most = (((room - list) / EVENT) as usize).max(1);
+    let list = if tabs { (room - GROWN).clamp(120.0, LIST) } else { 0.0 };
+    let most = (room - list).max(EVENT);
     Fit { list, events: most.min(EVENTS), most }
 }
-/// One step of scrolling through the day, down or up. First the panel grows as far as the screen allows, then the
-/// events move inside it; back up it goes the other way round. `more` and `from`: how far each has got.
-fn step(down: bool, more: usize, from: usize, fit: Fit, events: usize) -> (usize, usize) {
-    let shown = fit.events + more;
-    match down {
-        true if shown + from >= events => (more, from),
-        true if shown < fit.most => (more + 1, from),
-        true => (more, from + 1),
-        false if from > 0 => (more, from - 1),
-        false => (more.saturating_sub(1), 0),
+/// Scrolling by `by` over the calendar. First the panel grows, up to `most` more, then the calendar and the events move
+/// inside it; back up it goes the other way round. Gives how much taller it is then, and how far the rest scrolls.
+fn travel(by: f32, more: f32, most: f32, at: f32) -> (f32, f32) {
+    if by > 0.0 {
+        let grow = by.min((most - more).max(0.0));
+        (more + grow, by - grow)
+    } else {
+        let back = (-by).min(at);
+        ((more + by + back).max(0.0), -back)
     }
 }
-/// The wheel over the day's events: `steps` up, or down if negative. `None` if there is nothing to scroll.
-pub fn turn(st: &State, ctx: Ctx, steps: i32) -> Option<(usize, usize)> {
+/// The wheel over the calendar, which is scrolled down by `at`.
+pub fn turn(st: &State, ctx: Ctx, by: f32, at: f32) -> (f32, f32) {
     let f = shares(st, ctx);
-    let events = st.agenda(st.day).len();
-    let (mut more, mut from) = (st.agenda_more.min(f.most - f.events), st.agenda_from);
-    from = from.min(events.saturating_sub(f.events + more));
-    if more == 0 && events <= f.events {
-        return None;
-    }
-    for _ in 0..steps.abs() {
-        (more, from) = step(steps < 0, more, from, f, events);
-    }
-    Some((more, from))
+    let events = st.agenda(st.day).len() as f32 * EVENT;
+    travel(by, st.agenda_more.min(f.most - f.events), f.most.min(events) - f.events, at)
 }
-/// How many events are in sight now.
-fn shown(st: &State, ctx: Ctx) -> usize {
+/// The room for events now.
+fn shown(st: &State, ctx: Ctx) -> f32 {
     let f = shares(st, ctx);
     (f.events + st.agenda_more).min(f.most)
+}
+/// The weeks and the gap below them.
+fn weeks_height(st: &State) -> f32 {
+    weeks(st) as f32 * WEEK + 8.0
+}
+/// Where an event is in the scrolled part.
+pub fn event_at(st: &State, i: usize) -> Rect {
+    rect(0.0, weeks_height(st) + i as f32 * EVENT, W, EVENT)
 }
 /// As tall as the panel may be. Beside the bar it has less room than in its place.
 fn tallest(st: &State, ctx: Ctx) -> f32 {
@@ -101,7 +100,7 @@ fn rest(st: &State) -> f32 {
         y += 36.0 + 10.0 + 10.0;
     }
     if h.calendar {
-        y += 34.0 + 22.0 + weeks(st) as f32 * WEEK + 8.0 + 8.0 + 40.0 + PAD - 4.0;
+        y += 34.0 + 22.0 + weeks_height(st) + 8.0 + 40.0 + PAD - 4.0;
     }
     y
 }
@@ -109,7 +108,7 @@ fn shares(st: &State, ctx: Ctx) -> Fit {
     if st.cfg.home.calendar {
         fit(tallest(st, ctx) - rest(st), tab(st).is_some())
     } else {
-        Fit { list: LIST, events: 0, most: 0 }
+        Fit { list: LIST, events: 0.0, most: 0.0 }
     }
 }
 
@@ -119,7 +118,7 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
         y += shares(st, ctx).list;
     }
     if st.cfg.home.calendar {
-        y += shown(st, ctx) as f32 * EVENT;
+        y += shown(st, ctx);
     }
     (W, y.min(tallest(st, ctx)))
 }
@@ -431,8 +430,8 @@ pub fn body(ui: &mut Ui) {
 
 fn calendar(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
-    let monday = st.cfg.general.week_starts_monday;
     let today = st.today();
+    ui.out.rolls = Some(rect(0.0, a.y, a.right() + PAD, ui.p.area().bottom() - a.y));
     let mut head = a.cut_top(34.0);
     let step = |n: i64| Act::Day(if st.month { st.day.add_months(n as i32) } else { st.day.add(n * 7) });
     ui.icon_button(head.cut_right(30.0).center(28.0, 28.0), g::RIGHT, tr("Later"), step(1));
@@ -447,11 +446,33 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     ui.p.icon(g::DOWN, t.cut_right(20.0), 10.0, c.dim);
     ui.text(&title, t, 14.0, 600, c.text);
 
-    let first = if st.month { smooth_core::date::Date::new(st.day.y, st.day.m, 1) } else { st.day }.week_start(monday);
     let names = a.cut_top(22.0).columns(7, 4.0);
     for (i, r) in names.into_iter().enumerate() {
-        ui.center(weekday_short(first.add(i as i64).weekday()).trim_end_matches('.'), r, 11.5, 400, c.faint);
+        ui.center(weekday_short(first(st).add(i as i64).weekday()).trim_end_matches('.'), r, 11.5, 400, c.faint);
     }
+    let view = a.cut_top(weeks_height(st) + shown(st, ui.ctx));
+    ui.out.low = Some((view, weeks_height(st) + st.agenda(st.day).len().max(1) as f32 * EVENT));
+    a.cut_top(8.0);
+    ui.out.foot = Some(a.cut_top(40.0));
+}
+
+/// The first day the calendar shows.
+fn first(st: &State) -> smooth_core::date::Date {
+    if st.month { smooth_core::date::Date::new(st.day.y, st.day.m, 1) } else { st.day }.week_start(st.cfg.general.week_starts_monday)
+}
+
+/// The line to add an event stays while the calendar above it moves.
+pub fn foot(ui: &mut Ui, r: Rect) {
+    let hint = if ui.st.day == ui.st.today() { tr("Add to today: lunch 13:00") } else { tr("Add to this day: lunch 13:00") };
+    ui.field(r, Field::Agenda, hint, Some(g::ADD), 13.0);
+}
+
+/// The weeks and the events of the day, which scroll as one.
+pub fn low(ui: &mut Ui) {
+    let (st, c) = (ui.st, ui.c);
+    let today = st.today();
+    let first = first(st);
+    let mut a = ui.p.area();
     for week in 0..weeks(st) {
         for (i, r) in a.cut_top(WEEK).inset(0.0, 1.0).columns(7, 4.0).into_iter().enumerate() {
             let d = first.add((week * 7 + i) as i64);
@@ -480,25 +501,10 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     }
     a.cut_top(8.0);
     let list = st.agenda(st.day);
-    let shown = shown(st, ui.ctx);
-    let mut field = a;
-    let mut a = field.cut_top(shown as f32 * EVENT);
-    ui.out.rolls = Some(a);
     if list.is_empty() {
         ui.text(tr("Nothing planned"), a.cut_top(EVENT).inset(4.0, 0.0), 13.0, 400, c.dim);
     }
-    let hidden = list.len().saturating_sub(shown);
-    let from = st.agenda_from.min(hidden);
-    let all = rect(a.x, a.y, a.w, list.len().min(shown) as f32 * EVENT);
-    if hidden > 0 {
-        a.w -= 9.0;
-        // Where in the day this is.
-        let track = rect(all.right() - 4.0, all.y + 4.0, 3.0, all.h - 8.0);
-        let h = track.h * shown as f32 / list.len() as f32;
-        ui.p.fill(track, 1.5, c.card);
-        ui.p.fill(rect(track.x, track.y + (track.h - h) * from as f32 / hidden as f32, 3.0, h), 1.5, c.faint);
-    }
-    for (i, (start, end, title, place, own)) in list.iter().skip(from).take(shown).enumerate() {
+    for (start, end, title, place, own) in &list {
         let mut r = a.cut_top(EVENT).inset(0.0, 2.0);
         ui.p.fill(r, 11.0, c.card);
         let all_day = end - start >= 86400 || minutes(*start) == 0 && (own.is_some() || end > start && minutes(*end) == 0);
@@ -510,9 +516,6 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
         if let Some(k) = own {
             ui.icon_button(r.cut_right(32.0).center(26.0, 26.0), g::CLOSE, tr("Delete"), Act::EventDelete(*k));
         }
-        if i + 1 == shown && from < hidden {
-            ui.right(&format!("+{}", hidden - from), r.cut_right(34.0).inset(6.0, 0.0), 12.0, 600, c.dim);
-        }
         r.cut_right(8.0);
         // Two events can differ only in the room, so the title gives way to it.
         let room = if place.is_empty() { 0.0 } else { ui.p.measure(place, 12.0, 400).ceil().min(r.w * 0.4) + 10.0 };
@@ -522,9 +525,6 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
             ui.text(place, rect(r.x + w + 10.0, r.y, room - 10.0, r.h), 12.0, 400, c.faint);
         }
     }
-    field.cut_top(8.0);
-    let hint = if st.day == today { tr("Add to today: lunch 13:00") } else { tr("Add to this day: lunch 13:00") };
-    ui.field(field.cut_top(40.0), Field::Agenda, hint, Some(g::ADD), 13.0);
 }
 
 #[cfg(test)]
@@ -535,26 +535,18 @@ mod tests {
         for room in 160..900 {
             let room = room as f32;
             let f = fit(room, true);
-            assert!(f.list + f.most as f32 * EVENT <= room, "{room}: {f:?}");
+            assert!(f.list + f.most <= room, "{room}: {f:?}");
             assert!((120.0..=LIST).contains(&f.list) && f.events <= f.most);
         }
-        assert_eq!(fit(500.0, true), Fit { list: LIST, events: EVENTS, most: 7 });
+        assert_eq!(fit(500.0, true), Fit { list: LIST, events: EVENTS, most: 500.0 - LIST });
     }
     #[test]
     fn the_wheel_makes_it_taller_first_and_goes_back_the_same_way() {
-        let f = Fit { list: LIST, events: 2, most: 4 };
-        let mut at = (0, 0);
-        let mut way = vec![at];
-        for _ in 0..9 {
-            at = step(true, at.0, at.1, f, 7);
-            way.push(at);
-        }
-        assert_eq!(way[..7], [(0, 0), (1, 0), (2, 0), (2, 1), (2, 2), (2, 3), (2, 3)]);
-        for want in [(2, 2), (2, 1), (2, 0), (1, 0), (0, 0), (0, 0)] {
-            at = step(false, at.0, at.1, f, 7);
-            assert_eq!(at, want);
-        }
-        assert_eq!(step(true, 0, 0, f, 3), (1, 0));
-        assert_eq!(step(true, 1, 0, f, 3), (1, 0), "no taller than the day needs");
+        assert_eq!(travel(30.0, 0.0, 80.0, 0.0), (30.0, 0.0));
+        assert_eq!(travel(90.0, 30.0, 80.0, 0.0), (80.0, 40.0), "what is left of it scrolls");
+        assert_eq!(travel(-90.0, 80.0, 80.0, 40.0), (30.0, -40.0));
+        assert_eq!(travel(-90.0, 30.0, 80.0, 0.0), (0.0, 0.0));
+        assert_eq!(travel(50.0, 60.0, -20.0, 0.0), (60.0, 50.0), "a quiet day does not make it lower");
+        assert_eq!(travel(-20.0, 60.0, -20.0, 0.0), (40.0, 0.0));
     }
 }
