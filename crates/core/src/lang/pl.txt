@@ -444,6 +444,7 @@ Which limit = Który limit
 The most used = Najbardziej zużyty
 Numbers and rings show = Liczby i kółka pokazują
 What is left = Ile zostało
+left = pozostało
 What is used = Ile zużyto
 what is left = ile zostało
 what is used = ile zużyto
