@@ -36,6 +36,8 @@ pub enum Event {
 #[derive(Clone, Copy, Debug)]
 pub enum Cmd {
     Look,
+    /// Whether anybody can see the screen. If not, there is no hurry.
+    Seen(bool),
     Remove(u32),
     Clear,
 }
@@ -137,10 +139,11 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
         // Still to be done, if the look right after it fails.
         let (mut cleared, mut forced) = (false, false);
         let mut looks = Looks::default();
+        let mut pause = Duration::from_millis(1500);
         loop {
             // The change event only works for packaged apps, so look every now and then. Every notification
             // there is costs several calls into another process, so ask first whether anything was written.
-            match rx.recv_timeout(Duration::from_millis(1500)) {
+            match rx.recv_timeout(pause) {
                 Ok(Cmd::Remove(id)) => {
                     let _ = l.RemoveNotification(id);
                     gone.insert(id);
@@ -152,6 +155,7 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                     looks.again();
                 }
                 Ok(Cmd::Look) => looks.again(),
+                Ok(Cmd::Seen(on)) => pause = Duration::from_millis(if on { 1500 } else { 30_000 }),
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(_) => break,
             }
