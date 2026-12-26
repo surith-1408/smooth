@@ -299,6 +299,14 @@ impl Glass {
         v.StartAnimation(h!("Offset"), &x)
     }
 
+    /// Tie content to the upper edge as it is right now, for a panel that changes its height while someone uses it:
+    /// everything goes along with the glass instead of being at the end at once.
+    pub fn hang(&self, v: &ContainerVisual, w: f32) -> Result<()> {
+        let x = self.gfx.compositor.CreateExpressionAnimationWithExpression(&HSTRING::from(format!("Vector3(g.px - {w} * g.ax, g.py - g.h * g.ay, 0)")))?;
+        x.SetReferenceParameter(h!("g"), &self.props)?;
+        v.StartAnimation(h!("Offset"), &x)
+    }
+
     fn numbers(&self, s: Shape) -> [f32; 5] {
         let (ax, ay) = self.anchor.get();
         [s.rect.x + s.rect.w * ax, s.rect.y + s.rect.h * ay, s.rect.w, s.rect.h, s.radius]
