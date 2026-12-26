@@ -42,17 +42,19 @@ jobs:
           function esc(){ [K]::keybd_event(0x1B,0,0,[UIntPtr]::Zero); [K]::keybd_event(0x1B,0,2,[UIntPtr]::Zero); Start-Sleep 1 }
           Add-Type 'using System;using System.Runtime.InteropServices;public class K{[DllImport("user32.dll")]public static extern void keybd_event(byte v,byte s,uint f,UIntPtr e);}'
           $env:SMOOTH_HOME="$env:TEMP\h"; mkdir $env:SMOOTH_HOME -Force | Out-Null
-          Start-Process notepad; Start-Sleep 3
-          foreach($fl in 'false','true'){
-            "[general]`nwelcomed = true`nupdates = false`n[look]`ntheme = `"dark`"`n[bar]`nfloating_panels = $fl" | Set-Content -Encoding ascii "$env:SMOOTH_HOME\config.toml"
-            $p=Start-Process target\release\smooth.exe -PassThru; Start-Sleep 9
-            if($fl -eq 'false'){ names }
-            all "$fl-0"
-            press 'Start*'; all "$fl-start"; esc
-            press '*M, *'; all "$fl-clock"; esc
-            press 'Quick settings*'; all "$fl-quick"; press 'Pin icons*'; all "$fl-pins"; esc; esc
-            $r=find @('Notepad*'); if($r){ [M]::SetCursorPos([int]($r.X+$r.Width/2),[int]($r.Y+$r.Height/2))|Out-Null; [M]::mouse_event(1,1,0,0,[UIntPtr]::Zero); Start-Sleep 2; all "$fl-peek" }
-            Start-Process target\release\smooth.exe '--quit' -Wait; Start-Sleep 1
-          }
+          function crop($n){ $i=New-Object System.Drawing.Bitmap 760,1080; $q=[System.Drawing.Graphics]::FromImage($i); $q.CopyFromScreen(580,0,0,0,$i.Size); $s=New-Object IO.MemoryStream; $i.Save($s,[System.Drawing.Imaging.ImageFormat]::Png); "IMG $n " + [Convert]::ToBase64String($s.ToArray()) }
+          function wheel($n,$d,$t){ $r=find @($n); if($r){ [M]::SetCursorPos([int]($r.X+$r.Width/2),[int]($r.Y-60))|Out-Null; Start-Sleep -Milliseconds 300; for($k=0;$k -lt $t;$k++){ [M]::mouse_event(0x800,0,0,$d,[UIntPtr]::Zero); Start-Sleep -Milliseconds 150 }; Start-Sleep 1 } else { "MISSING $n" } }
+          $t=[int64](([DateTime]::Today-[DateTime]'1970-01-01').TotalSeconds)+46800
+          $ev=1..8 | ForEach-Object { "{`"title`":`"Training unit $_ with a rather long name to fill the line`",`"start`":$($t+60*$_)}" }
+          "[$($ev -join ',')]" | Set-Content -Encoding ascii "$env:SMOOTH_HOME\events.json"
+          "[general]`nwelcomed = true`nupdates = false`nsize = `"larger`"`n[look]`ntheme = `"dark`"" | Set-Content -Encoding ascii "$env:SMOOTH_HOME\config.toml"
+          $env:SMOOTH_DEMO='1'
+          $p=Start-Process target\release\smooth.exe -PassThru; Start-Sleep 9
+          press '*M, *'; crop 'd0'
+          press 'Whole month'; crop 'd1'
+          wheel 'Add to today*' -120 3; crop 'd2'
+          wheel 'Add to today*' -120 9; crop 'd3'
+          press 'Add to today*'; [System.Windows.Forms.SendKeys]::SendWait('lunch 9:00{ENTER}'); Start-Sleep 2; crop 'd4'
+          names
           if(Test-Path "$env:SMOOTH_HOME\crash.txt"){ "CRASH"; Get-Content "$env:SMOOTH_HOME\crash.txt" }
           exit 0
