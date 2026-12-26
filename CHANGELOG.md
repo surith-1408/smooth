@@ -3,6 +3,13 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 1.1.1
+
+### New
+
+- Scrolling over the bar can change the volume the other way round. Turn on "Reverse volume scrolling" under Settings → Bar if two
+  fingers up on your touchpad make it quieter.
+
 ## 1.1.0
 
 Deadlines, a calmer calendar, and everything that is new in the original Smooth 0.5.0.

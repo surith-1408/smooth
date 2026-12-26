@@ -549,3 +549,5 @@ Add to deadlines = Dodaj do terminów
 Remove from deadlines = Usuń z terminów
 Add to to-dos = Dodaj do zadań
 Remove from to-dos = Usuń z zadań
+Reverse volume scrolling = Odwróć przewijanie głośności
+For when two fingers up over the bar make it quieter. It turns the mouse wheel round too = Gdy dwa palce w górę nad paskiem ściszają dźwięk. Odwraca też kółko myszy
