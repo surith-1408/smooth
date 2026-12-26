@@ -96,15 +96,13 @@ pub enum Arrow {
     Down,
 }
 
-/// The ways to divide a screen that Windows offers too. `size`: the screen in units of the interface.
+/// The ways to divide a screen that Windows offers too, in its order: the larger part is on the left. `size`: the screen in units of the interface.
 pub fn divisions(size: (f32, f32)) -> &'static [&'static [Zone]] {
     use High::*;
     const WIDE: &[&[Zone]] = &[
         &[zone(0, 6, Full), zone(6, 6, Full)],
         &[zone(0, 8, Full), zone(8, 4, Full)],
-        &[zone(0, 4, Full), zone(4, 8, Full)],
         &[zone(0, 6, Full), zone(6, 6, Top), zone(6, 6, Bottom)],
-        &[zone(0, 6, Top), zone(0, 6, Bottom), zone(6, 6, Full)],
         &[zone(0, 6, Top), zone(6, 6, Top), zone(0, 6, Bottom), zone(6, 6, Bottom)],
         &[zone(0, 4, Full), zone(4, 4, Full), zone(8, 4, Full)],
         &[zone(0, 3, Full), zone(3, 6, Full), zone(9, 3, Full)],
@@ -119,7 +117,7 @@ pub fn divisions(size: (f32, f32)) -> &'static [&'static [Zone]] {
         (w, h) if h > w => TALL,
         // Three beside each other need the room.
         (w, _) if w >= 1800.0 => WIDE,
-        _ => &WIDE[..6],
+        _ => &WIDE[..4],
     }
 }
 /// A small picture of each of them, side by side.
@@ -291,7 +289,7 @@ mod tests {
     }
     #[test]
     fn divisions_fill_the_screen() {
-        for (size, n) in [((1534.0, 958.0), 6), ((1920.0, 1080.0), 8), ((1080.0, 1920.0), 4)] {
+        for (size, n) in [((1534.0, 958.0), 4), ((1920.0, 1080.0), 6), ((1080.0, 1920.0), 4)] {
             let all = divisions(size);
             assert_eq!(all.len(), n);
             let work = rect(-1367.0, 13.0, 1367.0, 701.0);
