@@ -101,14 +101,26 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             ]);
             v
         }
-        Menu::Power => vec![
-            i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)),
-            i(g::MOON, tr("Sleep"), Act::Session(Session::Sleep)),
-            i(g::SIGN_OUT, tr("Sign out"), Act::Session(Session::SignOut)),
-            None,
-            i(g::RESTART, tr("Restart"), Act::Session(Session::Restart)),
-            i(g::POWER, tr("Shut down"), Act::Session(Session::ShutDown)),
-        ],
+        // The same as in the menu of Windows, in its order.
+        Menu::Power => {
+            let mut v = vec![];
+            if st.offer.lock {
+                v.push(i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)));
+            }
+            if st.offer.sleep {
+                v.push(i(g::MOON, tr("Sleep"), Act::Session(Session::Sleep)));
+            }
+            if st.offer.hibernate {
+                v.push(i(g::CLOCK, tr("Hibernate"), Act::Session(Session::Hibernate)));
+            }
+            v.extend([
+                i(g::POWER, tr("Shut down"), Act::Session(Session::ShutDown)),
+                i(g::RESTART, tr("Restart"), Act::Session(Session::Restart)),
+                None,
+                i(g::SIGN_OUT, tr("Sign out"), Act::Session(Session::SignOut)),
+            ]);
+            v
+        }
         Menu::Tray(pid, key) => {
             let (glyph, label) = if st.cfg.bar.tray_pins.contains(key) { (g::UNPIN, tr("Unpin from the bar")) } else { (g::PIN, tr("Pin to the bar")) };
             let mut rows = vec![i(glyph, label, super::quick::toggle_pin(key.clone()))];

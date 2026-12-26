@@ -1812,6 +1812,10 @@ impl App {
         self.st.mixer = false;
         let watch = matches!(w, What::Quick(Quick::Sound));
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
+        if matches!(w, What::Start | What::Quick(_)) {
+            // The power menu opens from these.
+            self.st.offer = util::session::offer();
+        }
         match w {
             What::Start => {
                 self.st.drafts.insert(Field::Search, TextBox::default());

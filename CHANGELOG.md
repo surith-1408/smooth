@@ -10,6 +10,12 @@ those who use Smooth: what they will notice, in plain words.
 - Scrolling over the bar can change the volume the other way round. Turn on "Reverse volume scrolling" under Settings → Bar if two
   fingers up on your touchpad make it quieter.
 
+### Fixed
+
+- The power menu has what you chose in the control panel of Windows under "Choose what the power buttons do": Lock, Sleep and Hibernate
+  come and go with it.
+- "Shut down" shuts down completely when fast startup is turned off in Windows.
+
 ## 1.1.0
 
 Deadlines, a calmer calendar, and everything that is new in the original Smooth 0.5.0.
