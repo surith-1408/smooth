@@ -24,7 +24,7 @@ git merge upstream/main
 `--no-tags` matters: a pushed tag makes a release. Where both sides changed the same lines, keep what these rules say:
 
 - In the window switcher only a click chooses, never the pointer alone.
-- Home opens above the clock when the clock was clicked, and Start above its button.
+- Home opens above the clock when the clock was clicked, and Start above the middle of the apps.
 - `REPO`, the version and the links to releases stay ours.
 
 Then push the branch and open a pull request against `main` **of this fork**.

@@ -1752,7 +1752,7 @@ impl App {
         let from = from.or_else(|| {
             let s = self.screen(monitor)?;
             if what == What::Start {
-                return s.island(Island::Apps).map(crate::views::bar::start_button).or_else(|| s.island(Island::Pill));
+                return s.island(Island::Apps).or_else(|| s.island(Island::Pill));
             }
             if !self.st.cfg.bar.floating_panels || crate::overlay::panel_owner(&what).is_none() {
                 return s.island(island).or_else(|| s.island(Island::Pill));

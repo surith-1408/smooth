@@ -545,3 +545,7 @@ Add a day, such as 15 Jan or Friday 17:00 = Dopisz dzień, na przykład 15 sty a
 Use for deadlines = Używaj do terminów
 Only the assignments, not the other events = Tylko zadania, bez pozostałych wydarzeń
 Every event in this calendar counts as one = Liczy się każde wydarzenie w tym kalendarzu
+Add to deadlines = Dodaj do terminów
+Remove from deadlines = Usuń z terminów
+Add to to-dos = Dodaj do zadań
+Remove from to-dos = Usuń z zadań
