@@ -109,7 +109,8 @@ Four things learned the hard way:
 - the dispatcher queue controller must live as long as its thread;
 - do not touch the compositor in a tick that changes nothing, because every touch makes it draw a frame.
 
-Slow work (files, network, icons, sound, media) lives on other threads and answers with messages.
+Slow work (files, network, icons, sound, media) lives on other threads and answers with messages. What the user keeps is written by
+one thread, in order (`Writer` in `core/store.rs`), and the program waits for it only at its end.
 
 ## Keys
 

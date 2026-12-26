@@ -354,7 +354,7 @@ impl App {
 
             Act::Session(s) => {
                 self.close(false);
-                self.save();
+                self.save_now();
                 match s {
                     Session::Lock => util::session::lock(),
                     Session::Sleep => util::session::sleep(),
