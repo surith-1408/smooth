@@ -33,19 +33,59 @@ fn weeks(st: &State) -> usize {
 const EVENT: f32 = 40.0;
 /// The height of one week.
 const WEEK: f32 = 38.0;
-/// How many events are in sight where there is room.
-const EVENTS: usize = 3;
-/// How tall the list above the calendar is, and how many events have room below it.
+/// How many events are in sight before anyone scrolls.
+const EVENTS: usize = 2;
+/// How many the list above leaves room for, so that scrolling can make the panel taller.
+const GROWN: usize = 5;
+/// How tall the list above the calendar is, how many events have room below it, and how many when the panel is
+/// as tall as the screen lets it be.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Fit {
     list: f32,
     events: usize,
+    most: usize,
 }
 /// How the panel shares out its height. The list gives way first, and the line to add an event is never covered.
 /// None of it depends on the day: a calendar that moves while you click through it cannot be clicked.
-fn fit(room: f32) -> Fit {
-    let list = (room - EVENTS as f32 * EVENT).clamp(120.0, LIST);
-    Fit { list, events: (((room - list) / EVENT) as usize).clamp(1, EVENTS) }
+fn fit(room: f32, tabs: bool) -> Fit {
+    let list = if tabs { (room - GROWN as f32 * EVENT).clamp(120.0, LIST) } else { 0.0 };
+    let most = (((room - list) / EVENT) as usize).max(1);
+    Fit { list, events: most.min(EVENTS), most }
+}
+/// One step of scrolling through the day, down or up. First the panel grows as far as the screen allows, then the
+/// events move inside it; back up it goes the other way round. `more` and `from`: how far each has got.
+fn step(down: bool, more: usize, from: usize, fit: Fit, events: usize) -> (usize, usize) {
+    let shown = fit.events + more;
+    match down {
+        true if shown + from >= events => (more, from),
+        true if shown < fit.most => (more + 1, from),
+        true => (more, from + 1),
+        false if from > 0 => (more, from - 1),
+        false => (more.saturating_sub(1), 0),
+    }
+}
+/// The wheel over the day's events: `steps` up, or down if negative. `None` if there is nothing to scroll.
+pub fn turn(st: &State, ctx: Ctx, steps: i32) -> Option<(usize, usize)> {
+    let f = shares(st, ctx);
+    let events = st.agenda(st.day).len();
+    let (mut more, mut from) = (st.agenda_more.min(f.most - f.events), st.agenda_from);
+    from = from.min(events.saturating_sub(f.events + more));
+    if more == 0 && events <= f.events {
+        return None;
+    }
+    for _ in 0..steps.abs() {
+        (more, from) = step(steps < 0, more, from, f, events);
+    }
+    Some((more, from))
+}
+/// How many events are in sight now.
+fn shown(st: &State, ctx: Ctx) -> usize {
+    let f = shares(st, ctx);
+    (f.events + st.agenda_more).min(f.most)
+}
+/// As tall as the panel may be. Beside the bar it has less room than in its place.
+fn tallest(st: &State, ctx: Ctx) -> f32 {
+    ctx.h - if st.cfg.bar.floating_panels { 76.0 } else { 24.0 }
 }
 /// Everything but the list and the events.
 fn rest(st: &State) -> f32 {
@@ -66,27 +106,22 @@ fn rest(st: &State) -> f32 {
     y
 }
 fn shares(st: &State, ctx: Ctx) -> Fit {
-    if !st.cfg.home.calendar {
-        return Fit { list: LIST, events: 0 };
-    }
-    let room = ctx.h - 24.0 - rest(st);
-    if tab(st).is_some() {
-        fit(room)
+    if st.cfg.home.calendar {
+        fit(tallest(st, ctx) - rest(st), tab(st).is_some())
     } else {
-        Fit { list: 0.0, events: ((room / EVENT) as usize).clamp(1, EVENTS) }
+        Fit { list: LIST, events: 0, most: 0 }
     }
 }
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    let f = shares(st, ctx);
     let mut y = rest(st);
     if tab(st).is_some() {
-        y += f.list;
+        y += shares(st, ctx).list;
     }
     if st.cfg.home.calendar {
-        y += f.events as f32 * EVENT;
+        y += shown(st, ctx) as f32 * EVENT;
     }
-    (W, y.min(ctx.h - 24.0))
+    (W, y.min(tallest(st, ctx)))
 }
 pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
@@ -436,9 +471,10 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     }
     a.cut_top(8.0);
     let list = st.agenda(st.day);
-    let shown = shares(st, ui.ctx).events;
+    let shown = shown(st, ui.ctx);
     let mut field = a;
     let mut a = field.cut_top(shown as f32 * EVENT);
+    ui.out.rolls = Some(a);
     if list.is_empty() {
         ui.text(tr("Nothing planned"), a.cut_top(EVENT).inset(4.0, 0.0), 13.0, 400, c.dim);
     }
@@ -447,7 +483,6 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     let all = rect(a.x, a.y, a.w, list.len().min(shown) as f32 * EVENT);
     if hidden > 0 {
         a.w -= 9.0;
-        ui.out.rolls = Some((all, hidden));
         // Where in the day this is.
         let track = rect(all.right() - 4.0, all.y + 4.0, 3.0, all.h - 8.0);
         let h = track.h * shown as f32 / list.len() as f32;
@@ -488,13 +523,29 @@ mod tests {
     use super::*;
     #[test]
     fn a_busy_day_leaves_room_to_add_an_event() {
-        for room in 160..600 {
+        for room in 160..900 {
             let room = room as f32;
-            let f = fit(room);
-            assert!(f.list + f.events as f32 * EVENT <= room, "{room}: {f:?}");
-            assert!((120.0..=LIST).contains(&f.list));
+            let f = fit(room, true);
+            assert!(f.list + f.most as f32 * EVENT <= room, "{room}: {f:?}");
+            assert!((120.0..=LIST).contains(&f.list) && f.events <= f.most);
         }
-        assert_eq!(fit(260.0).events, 3);
-        assert_eq!(fit(500.0), Fit { list: LIST, events: EVENTS });
+        assert_eq!(fit(500.0, true), Fit { list: LIST, events: EVENTS, most: 7 });
+    }
+    #[test]
+    fn the_wheel_makes_it_taller_first_and_goes_back_the_same_way() {
+        let f = Fit { list: LIST, events: 2, most: 4 };
+        let mut at = (0, 0);
+        let mut way = vec![at];
+        for _ in 0..9 {
+            at = step(true, at.0, at.1, f, 7);
+            way.push(at);
+        }
+        assert_eq!(way[..7], [(0, 0), (1, 0), (2, 0), (2, 1), (2, 2), (2, 3), (2, 3)]);
+        for want in [(2, 2), (2, 1), (2, 0), (1, 0), (0, 0), (0, 0)] {
+            at = step(false, at.0, at.1, f, 7);
+            assert_eq!(at, want);
+        }
+        assert_eq!(step(true, 0, 0, f, 3), (1, 0));
+        assert_eq!(step(true, 1, 0, f, 3), (1, 0), "no taller than the day needs");
     }
 }

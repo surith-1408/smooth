@@ -724,17 +724,12 @@ impl App {
             }
             return;
         }
-        let rolls = self.screens[n].surface(slot).and_then(|s| {
-            let (px, py) = s.local(x, y)?;
-            s.page.out.rolls.filter(|(r, _)| r.contains(px, py))
-        });
-        if let Some((_, hidden)) = rolls {
-            self.turned += delta;
-            let steps = self.turned / 120;
-            self.turned -= steps * 120;
-            let from = (self.st.agenda_from.min(hidden) as i32 - steps).clamp(0, hidden as i32) as usize;
-            if from != self.st.agenda_from {
-                self.st.agenda_from = from;
+        let rolls = self.screens[n].surface(slot).is_some_and(|s| s.local(x, y).zip(s.page.out.rolls).is_some_and(|((x, y), r)| r.contains(x, y)));
+        let steps = (self.turned + delta) / 120;
+        if let Some(to) = crate::views::home::turn(&self.st, self.screens[n].ctx, steps).filter(|_| rolls) {
+            self.turned += delta - steps * 120;
+            if to != (self.st.agenda_more, self.st.agenda_from) {
+                (self.st.agenda_more, self.st.agenda_from) = to;
                 self.dirty |= topic::VIEW;
             }
             return;

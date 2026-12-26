@@ -34,9 +34,10 @@ Everything that is new in the original Smooth 0.5.0.
 
 ### Fixed
 
-- A day with many events scrolls, and no longer covers the line where you add one. A small mark on the right shows where in the day
+- A day with many events no longer covers the line where you add one. A small mark on the right shows where in the day
   you are.
-- The calendar stays where it is while you go from day to day and month to month.
+- The calendar stays where it is while you go from day to day and month to month. Scroll over the events of a day and the panel grows as
+  far as the screen allows, then the events scroll inside it.
 - An event that is in two of your calendars shows once, if everything about it is the same. The room is no longer cut off by a long
   title.
 - Titles from Canvas come without the number of the course.

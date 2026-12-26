@@ -424,6 +424,8 @@ pub struct State {
     pub month: bool,
     /// How many events of the day are scrolled past.
     pub agenda_from: usize,
+    /// How many more events than usual are in sight, because someone scrolled.
+    pub agenda_more: usize,
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
     pub results: Vec<Hit>,
@@ -510,6 +512,7 @@ impl State {
             day: Date::of(now),
             month: false,
             agenda_from: 0,
+            agenda_more: 0,
             drafts: Default::default(),
             field: None,
             results: vec![],

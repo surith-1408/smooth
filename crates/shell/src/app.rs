@@ -1811,7 +1811,7 @@ impl App {
             What::Clips => self.open_clips(),
             What::Home => {
                 self.st.day = self.st.today();
-                self.st.agenda_from = 0;
+                (self.st.agenda_from, self.st.agenda_more) = (0, 0);
                 self.st.now = util::local_now();
             }
             What::Quick(q) => {

@@ -852,6 +852,10 @@ impl Surface {
             self.old.push((was, Instant::now() + out));
         } else if sized || other || dirty & views::topics(what) != 0 {
             self.page.paint(cx, &self.glass, what, r, false)?;
+            if sized && !other && *what == What::Home {
+                self.glass.hang(&self.page.root, self.page.size.w)?;
+                self.glass.hang(&self.page.above, self.page.size.w)?;
+            }
         }
         self.rect = r;
         self.glass.move_to(self.shape(cx, r), spring)
