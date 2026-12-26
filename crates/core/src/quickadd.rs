@@ -46,7 +46,7 @@ fn date(tok: &str, next: Option<&str>, after: Option<&str>, before: Option<&str>
     };
     let year = |s: &str| clean(s).parse::<i32>().ok().filter(|y| (2000..2100).contains(y));
     let day = |d: u8, m: u8, y: Option<i32>| {
-        let fits = |y: i32| Some(Date::new(y, m, d)).filter(|_| (1..=12).contains(&m) && d >= 1 && d <= Date::new(y, m, 1).month_len());
+        let fits = |y: i32| ((1..=12).contains(&m) && d >= 1 && d <= Date::new(y, m, 1).month_len()).then_some(Date::new(y, m, d));
         match y {
             Some(y) => fits(y),
             // The 29th of February may be some years away.
