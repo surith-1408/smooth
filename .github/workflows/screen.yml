@@ -50,7 +50,7 @@ jobs:
           "[general]`nwelcomed = true`nupdates = false`nsize = `"larger`"`n[look]`ntheme = `"dark`"" | Set-Content -Encoding ascii "$env:SMOOTH_HOME\config.toml"
           $env:SMOOTH_DEMO='1'
           $p=Start-Process target\release\smooth.exe -PassThru; Start-Sleep 9
-          press '*M, *'; crop 'd0'
+          press 'Home, *'; crop 'd0'
           press 'Whole month'; crop 'd1'
           wheel 'Add to today*' -120 3; crop 'd2'
           wheel 'Add to today*' -120 9; crop 'd3'
