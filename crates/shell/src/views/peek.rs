@@ -30,7 +30,10 @@ pub fn of(st: &State, act: &Act, from: Island) -> Option<Peek> {
 }
 
 fn todos(st: &State) -> impl Iterator<Item = &smooth_core::store::Todo> {
-    st.todos.iter().filter(|t| !t.done)
+    st.to_do().map(|t| t.1).filter(|t| !t.done)
+}
+fn open(st: &State) -> impl Iterator<Item = &smooth_core::store::Todo> {
+    smooth_core::deadlines::order(&st.todos).into_iter().map(|i| &st.todos[i]).filter(|t| !t.done)
 }
 fn limits(st: &State) -> usize {
     widgets::plans(st).map(|p| p.windows.len()).sum::<usize>().min(6)
@@ -52,6 +55,7 @@ pub fn size(st: &State, p: Peek) -> (f32, f32) {
             Island::Disk => (280.0, rows(st.stats.disks.len().min(EVENTS))),
             Island::Ai => (300.0, rows(limits(st))),
             Island::ScreenTime => (260.0, rows(st.screen.top(st.today(), FEW).len())),
+            Island::Deadlines => (300.0, rows(open(st).count().min(EVENTS))),
             _ => (250.0, rows(2)),
         },
     }
@@ -199,6 +203,20 @@ fn widget(ui: &mut Ui, mut a: Rect, i: Island) {
                 ui.picture(&IconRef::App(id.clone()), r.cut_left(20.0).center(18.0, 18.0));
                 r.cut_left(8.0);
                 line(ui, r, &st.app_name(&id), &span(secs));
+            }
+        }
+        Island::Deadlines => {
+            head(ui, &mut a, tr("Deadlines"), "");
+            if open(st).next().is_none() {
+                ui.text(tr("Nothing due"), a.cut_top(ROW), 12.5, 400, c.dim);
+            }
+            for t in open(st).take(EVENTS) {
+                let mut r = a.cut_top(ROW);
+                let due = t.due.unwrap_or_default();
+                let left = until(due, st.now, true);
+                let w = ui.p.measure(&left, 12.5, 600) + 6.0;
+                ui.right(&left, r.cut_right(w), 12.5, 600, press_color(&c, due, st.now));
+                ui.text(&t.text, r, 12.5, 400, c.text);
             }
         }
         Island::Github => {

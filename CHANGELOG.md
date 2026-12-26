@@ -3,6 +3,69 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 1.1.0
+
+Deadlines, a calmer calendar, and everything that is new in the original Smooth 0.5.0.
+
+### New
+
+- Deadlines have an island of their own: what is due next and how long is left, yellow within three days and red within one. Click it for
+  the whole list, tick things off, or add one: "report 15 Jan 17:00". Turn it on under Settings → Bar.
+- Assignments from Canvas come in by themselves once its calendar is added. Every calendar has the switch "Use for deadlines"; it starts on
+  for Canvas and off for the rest.
+- A deadline can be in the to-do list too, and a to-do can be a deadline. Ticked off in one, it is ticked off in the other.
+- Click an event in the calendar to make it a deadline or a to-do. If the event moves, the deadline moves with it.
+- Dates such as "15 Jan" and "15/01" are understood wherever you add something.
+- Icons of programs in the background can be pinned to the bar. Choose "Pin icons" in quick settings, or go to Settings → Bar → Tray
+  icons.
+- With a bar on every screen, each can show only the apps that have a window there. It is "Open apps" under Settings → Bar.
+- Panels can float beside the bar, so nothing on it moves when they open. Turn on "Floating panels" under Settings → Bar.
+- The preview of a player has buttons for previous, pause and next, and they reach that player and no other.
+- The volume of each app is one click away: the arrow next to the volume in quick settings.
+- The size of the app icons on the bar can be chosen, from 16 to 28 pixels.
+- A middle click can close an app instead of opening a new window. There is a switch for it under Settings → Bar.
+- The disk island can show how busy the disk is instead of the free space.
+- The accent of Windows also follows programs with moving wallpapers when they set it.
+- The brightness of a screen that shows HDR can be changed.
+
+### Better
+
+- Search finds files on all disks when Windows is set to index them.
+- New programs show up in Start within seconds, and uninstalled ones leave it.
+- A click on a notification opens what it is about when the program says where that is.
+- The bar steps aside for more games, not only those from Steam.
+- Another tab or another page of the settings changes only what is new, and the rest no longer blinks.
+- Icons in the notification area are sharp.
+- A picture of the wallpaper stands in for the glass on Windows 10, and the icons there are no longer empty boxes. Smooth is still made
+  for Windows 11.
+
+### Fixed
+
+- A day with many events no longer covers the line where you add one. The calendar and the events scroll as one: the panel first grows as
+  far as the screen allows, then the calendar makes way for the events. The list above only scrolls with the pointer on it.
+- Start opens above the middle of the apps, no longer off to one side above its button.
+- Swiping over the music no longer ends at a browser tab that plays nothing, with no way back.
+- The calendar stays where it is while you go from day to day and month to month.
+- An event that is in two of your calendars shows once, if everything about it is the same. The room is no longer cut off by a long
+  title.
+- Titles from Canvas come without the number of the course.
+- SourceTree and other programs that show their progress on the taskbar no longer crash at their start.
+- Menus of icons in the background stay open, and the bar no longer covers their last entries.
+- Pinned profiles of Chrome and Brave have their own icon, open, and keep their windows to themselves.
+- The bar comes back over maximized windows that draw their own title bar.
+- Programs that dim the screen or draw on it no longer make the bar go away.
+- Turning off the bar on other screens no longer crashes Smooth when the settings are open on one of them.
+- A laptop beside a bigger screen has its brightness back, and a screen that cannot be dimmed no longer dims another one.
+- Events made in other time zones show at the right time. Events on weekdays stay away from the weekend, and those that give their length
+  have one.
+- "timer 1.5h" runs for an hour and a half, not for fifteen hours.
+- A screenshot flies into the pill once, not twice.
+- The preview of a colour stays in sight while you pick it.
+
+Most of this was made by people who joined in since the last version. Thank you yanexx01, W4L0KI, marotherwise, ardakrt, till-tus,
+AetherLapse, usopp-sama, VitorAf0nso, desmonub, juminai, MihCWats, samu-el, Kukzze, yrCodem, uqruu8, arex6240,
+Jnyananjan, dlndaii, n3vzery, electr0x0 and everyone who wrote down what went wrong!
+
 ## 1.0.0
 
 The first version of this fork. It has all of Smooth 0.4.1, what was added to the original up to 25 December 2026, and this:

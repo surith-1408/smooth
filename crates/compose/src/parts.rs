@@ -219,22 +219,26 @@ impl Marquee {
 }
 
 /// Let a strip of scrolled content fade out at the edges of its view instead of being cut off.
-/// `scroller` moves the strips, `y` is the strip's place on it, `view` and `total` are heights.
-pub fn soft_edges(gfx: &Gfx, strip: &Layer, scroller: &Visual, y: f32, view: f32, total: f32, soft: f32) -> Result<()> {
+/// `clip` is the view, whose height may be changing; `scroller` moves the strips, `y` is the strip's place on it and
+/// `total` the height of them all.
+pub fn soft_edges(gfx: &Gfx, strip: &Layer, clip: &Visual, scroller: &Visual, y: f32, total: f32, soft: f32) -> Result<()> {
     let c = &gfx.compositor;
     let g = c.CreateLinearGradientBrush()?;
     g.SetMappingMode(CompositionMappingMode::Absolute)?;
     g.SetStartPoint(v2(0.0, 0.0))?;
-    g.SetEndPoint(v2(0.0, view))?;
+    // Any length that is more than the view will do, for the stops are placed along it.
+    let long = total.max(1.0) * 2.0 + 4000.0;
+    g.SetEndPoint(v2(0.0, long))?;
     let expr = |e: String| -> Result<ExpressionAnimation> {
         let e = c.CreateExpressionAnimationWithExpression(&HSTRING::from(e))?;
         e.SetReferenceParameter(h!("s"), scroller)?;
+        e.SetReferenceParameter(h!("v"), clip)?;
         Ok(e)
     };
     // Nothing fades at an end that has been reached.
-    let top = format!("Clamp(-s.Offset.Y, 0, {soft}) / {view}");
-    let bottom = format!("1 - Clamp({total} - {view} + s.Offset.Y, 0, {soft}) / {view}");
-    for (a, at) in [(0.0, None), (1.0, Some(top)), (1.0, Some(bottom)), (0.0, None)] {
+    let top = format!("Clamp(-s.Offset.Y, 0, {soft}) / {long}");
+    let bottom = format!("(v.Size.Y - Clamp({total} - v.Size.Y + s.Offset.Y, 0, {soft})) / {long}");
+    for (a, at) in [(0.0, None), (1.0, Some(top)), (1.0, Some(bottom)), (0.0, Some(format!("v.Size.Y / {long}")))] {
         let last = g.ColorStops()?.Size()? == 3;
         let s = c.CreateColorGradientStopWithOffsetAndColor(last as u8 as f32, ui_color(Color::WHITE.alpha(a)))?;
         if let Some(e) = at {

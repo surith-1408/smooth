@@ -19,6 +19,58 @@ const DAYS: [&[&str]; 7] = [
     &["sunday", "sun", "niedziela", "niedzielę", "niedziele", "nd"],
 ];
 
+const MONTHS: [&[&str]; 12] = [
+    &["january", "jan", "stycznia", "sty"],
+    &["february", "feb", "lutego", "lut"],
+    &["march", "mar", "marca"],
+    &["april", "apr", "kwietnia", "kwi"],
+    &["may", "maja"],
+    &["june", "jun", "czerwca", "cze"],
+    &["july", "jul", "lipca", "lip"],
+    &["august", "aug", "sierpnia", "sie"],
+    &["september", "sept", "sep", "września", "wrz"],
+    &["october", "oct", "października", "paź"],
+    &["november", "nov", "listopada", "lis"],
+    &["december", "dec", "grudnia", "gru"],
+];
+
+/// "15 jan", "jan 15", "15th january 2027", "15/01": the day, and how many of the next words belong to it. Without a
+/// year it is the next such day.
+fn date(tok: &str, next: Option<&str>, after: Option<&str>, before: Option<&str>, today: Date) -> Option<(Date, usize)> {
+    let clean = |s: &str| s.trim_matches([',', ';', '.']).to_lowercase();
+    let month = |s: &str| MONTHS.iter().position(|n| n.contains(&clean(s).as_str())).map(|i| i as u8 + 1);
+    let number = |s: &str| {
+        let s = clean(s);
+        let digits = ["st", "nd", "rd", "th"].iter().find_map(|e| s.strip_suffix(e)).unwrap_or(&s);
+        digits.parse::<u8>().ok().filter(|d| digits.len() <= 2 && (1..=31).contains(d))
+    };
+    let year = |s: &str| clean(s).parse::<i32>().ok().filter(|y| (2000..2100).contains(y));
+    let day = |d: u8, m: u8, y: Option<i32>| {
+        let fits = |y: i32| ((1..=12).contains(&m) && d >= 1 && d <= Date::new(y, m, 1).month_len()).then_some(Date::new(y, m, d));
+        match y {
+            Some(y) => fits(y),
+            // The 29th of February may be some years away.
+            None => (today.y..today.y + 9).filter_map(fits).find(|x| *x >= today),
+        }
+    };
+    if let Some(n) = next {
+        if let Some((d, m)) = number(tok).zip(month(n)).or(number(n).zip(month(tok))) {
+            let y = after.and_then(year);
+            return Some((day(d, m, y)?, 1 + y.is_some() as usize));
+        }
+    }
+    let p: Vec<&str> = tok.split('/').collect();
+    let (d, m) = (number(p.first()?)?, p.get(1)?.parse::<u8>().ok()?);
+    let y = match p.len() {
+        2 => None,
+        3 => Some(year(p[2]).or(p[2].parse::<i32>().ok().filter(|_| p[2].len() == 2).map(|y| 2000 + y))?),
+        _ => return None,
+    };
+    // "Part 1/2" is no date.
+    let sure = y.is_some() || p[1].len() == 2 || d > 12 || before.is_some_and(|w| ["on", "by", "due"].contains(&w.to_lowercase().as_str()));
+    day(d, m, y).filter(|_| sure).map(|d| (d, 0))
+}
+
 fn time(tok: &str) -> Option<i64> {
     let t = tok.to_lowercase();
     let (body, pm) = if let Some(b) = t.strip_suffix("pm") {
@@ -69,6 +121,12 @@ pub fn parse(text: &str, today: Date) -> Option<Entry> {
             }
         }
         if day == today {
+            if let Some((d, n)) = date(&low, toks.get(i).copied(), toks.get(i + 1).copied(), words.last().copied(), today) {
+                day = d;
+                i += n;
+                drop_joiner(&mut words);
+                continue;
+            }
             let hit = match low.as_str() {
                 "today" | "dzisiaj" | "dziś" | "dzis" => Some(today),
                 "tomorrow" | "jutro" => Some(today.add(1)),
@@ -91,7 +149,7 @@ pub fn parse(text: &str, today: Date) -> Option<Entry> {
 }
 
 fn drop_joiner(words: &mut Vec<&str>) {
-    if words.last().is_some_and(|w| ["at", "on", "o", "w", "we", "na", "@"].contains(&w.to_lowercase().as_str())) {
+    if words.last().is_some_and(|w| ["at", "on", "by", "due", "o", "w", "we", "na", "do", "@"].contains(&w.to_lowercase().as_str())) {
         words.pop();
     }
 }
@@ -160,6 +218,25 @@ mod tests {
         assert_eq!(p("Buy 2 tickets"), Some(("Buy 2 tickets".into(), t, None)));
         assert_eq!(p("15:00"), None);
         assert_eq!(p("  "), None);
+    }
+    #[test]
+    fn dates() {
+        let t = Date::new(2026, 12, 24);
+        let p = |s: &str| parse(s, t).map(|e| (e.title, e.day.key(), e.minutes));
+        let on = |title: &str, day: &str, m| Some((title.to_string(), day.to_string(), m));
+        assert_eq!(p("Report 15 jan"), on("Report", "2027-01-15", None));
+        assert_eq!(p("Report due 15th January 17:00"), on("Report", "2027-01-15", Some(1020)));
+        assert_eq!(p("Report by Jan 15, 5pm"), on("Report", "2027-01-15", Some(1020)));
+        assert_eq!(p("Report 28 dec"), on("Report", "2026-12-28", None));
+        assert_eq!(p("Report 3 may 2028"), on("Report", "2028-05-03", None));
+        assert_eq!(p("Report 15/01"), on("Report", "2027-01-15", None));
+        assert_eq!(p("Report by 5/2"), on("Report", "2027-02-05", None));
+        assert_eq!(p("Report 5/2/27"), on("Report", "2027-02-05", None));
+        assert_eq!(p("Raport do 15 stycznia"), on("Raport", "2027-01-15", None));
+        assert_eq!(p("Lab 29 feb"), on("Lab", "2028-02-29", None));
+        for plain in ["Part 1/2", "Lab 31 feb", "Ask May", "Chapter 12", "Sheet 40/50"] {
+            assert_eq!(p(plain), on(plain, "2026-12-24", None));
+        }
     }
     #[test]
     fn durations() {

@@ -38,6 +38,7 @@ pub mod g {
     pub const RIGHT: char = '\u{E76C}';
     pub const LEFT: char = '\u{E76B}';
     pub const DOWN: char = '\u{E70D}';
+    pub const UP: char = '\u{E70E}';
     pub const BACK: char = '\u{E72B}';
     pub const FOLDER: char = '\u{E8B7}';
     pub const FILE: char = '\u{E8A5}';
@@ -74,6 +75,7 @@ pub mod g {
     pub const HIDE: char = '\u{ED1A}';
     pub const WINDOW: char = '\u{E8A7}';
     pub const FOCUS: char = '\u{F272}';
+    pub const FLAG: char = '\u{E7C1}';
     pub const TODO: char = '\u{E9D5}';
     pub const STASH: char = '\u{F0E3}';
     pub const BOLT: char = '\u{E945}';
@@ -159,6 +161,12 @@ pub struct Out {
     pub spots: Vec<Spot>,
     /// Where the scrolled part goes and how tall it is.
     pub body: Option<(Rect, f32)>,
+    /// A second scrolled part below the first, like the calendar in Home.
+    pub low: Option<(Rect, f32)>,
+    /// Where the wheel moves that one.
+    pub rolls: Option<Rect>,
+    /// What stays at the lower edge while the panel changes its height.
+    pub foot: Option<Rect>,
     pub caret: Option<Rect>,
     /// The selection frame; it glides between places.
     pub ring: Option<(Rect, f32)>,

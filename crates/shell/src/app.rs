@@ -300,7 +300,7 @@ impl App {
         st.autostart = crate::install::autostart();
         let to = Services {
             audio: audio::start(link.post(Msg::Sound)),
-            media: media::start(link.post(Msg::Track)),
+            media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
             net: net::start(link.post(Msg::Net)),
             notes: notify::start(link.post(Msg::Notes)),
             light: power::brightness(link.post(Msg::Screens)),
@@ -495,6 +495,13 @@ impl App {
         }
         let wanted: Vec<String> = self.st.wanted.borrow_mut().drain().collect();
         self.take_off();
+        if let Some((i, (n, slot))) = self.st.agenda_seek.take().and_then(|i| Some((i, self.front()?))) {
+            let r = crate::views::home::event_at(&self.st, i);
+            let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
+                let what = s.what.clone();
+                s.page.show_low(cx, &what, r)
+            });
+        }
         if std::mem::take(&mut self.reveal) {
             if let Some((n, slot)) = self.front() {
                 let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
@@ -765,7 +772,8 @@ impl App {
                 }
             }
             Tick::Calendars => {
-                let urls = self.st.cfg.feeds.calendars.clone();
+                let feeds = &self.st.cfg.feeds;
+                let urls: Vec<_> = feeds.calendars.iter().map(|u| (u.clone(), feeds.has_deadlines(u))).collect();
                 if !urls.is_empty() {
                     jobs::calendars(&self.link, urls);
                     self.after(Tick::Calendars, 30 * 60_000);
@@ -997,6 +1005,10 @@ impl App {
         let st = &mut self.st;
         match m {
             Msg::Key(k) => self.key(k),
+            Msg::Players(players) => {
+                st.players = players;
+                self.dirty |= topic::PLAYERS;
+            }
             Msg::Track(t) => {
                 let new = t.as_ref().and_then(|t| t.cover.clone());
                 match new {
@@ -1008,8 +1020,13 @@ impl App {
                     }
                     None => st.cover = None,
                 }
+                let gone = t.is_none();
                 st.track = t;
                 self.dirty |= topic::MEDIA;
+                if gone && self.panel() == Some(&What::Peek(Peek::Media)) {
+                    // Nothing is left to show on it.
+                    self.close(false);
+                }
                 // The title comes before the cover, and between two songs there is a moment without any. A pause is
                 // often a short one too.
                 match self.tune_now() {
@@ -1167,9 +1184,10 @@ impl App {
                 st.towns = v;
                 self.dirty |= topic::VIEW;
             }
-            Msg::Events(v) => {
+            Msg::Events(v, found, whole) => {
                 st.events = v;
                 self.dirty |= topic::AGENDA;
+                self.deadlines(&found, whole);
             }
             Msg::Github(v) => {
                 st.github = v;
@@ -1268,7 +1286,7 @@ impl App {
             Theme::Auto => sys.dark,
         };
         let own = match cfg.look.accent.as_str() {
-            WINDOWS => util::windows_accent().map(smooth_core::color::rgb),
+            WINDOWS => sys.accent.map(|c| smooth_core::color::readable(smooth_core::color::rgb(c))),
             MUSIC => self.tune,
             hex => Color::parse(hex),
         };
@@ -1387,6 +1405,7 @@ impl App {
             crate::drop::accept(s.input);
         }
         self.st.monitor = self.screens.first().map_or(0, |s| s.m.id);
+        self.st.main = self.st.monitor;
         let px = if self.screens.iter().any(|s| s.scale > 1.55) { 96 } else { 64 };
         if crate::icons::SIZE.swap(px, Relaxed) != px {
             self.st.icons.borrow_mut().retain(|k, _| k.starts_with("tray:"));
@@ -1618,7 +1637,7 @@ impl App {
             let panel = self.shown.panel.as_ref().filter(|p| p.monitor == id).map(|p| in_the_middle(&p.what));
             let cargo = self.shown.cargo.as_ref().is_some_and(|c| s.concerns(&self.st, c)) || self.taking.as_ref().is_some_and(|t| s.touches(t.size, t.at));
             let menu = self.shown.menu.as_ref().is_some_and(|p| p.monitor == id);
-            // The card of a screenshot is the pill still, and the rest of the bar stays away.
+            // A screenshot preview can float above the pill while the other islands stay hidden.
             let shot = panel.is_some() && self.panel() == Some(&What::Shot);
             // Nor does the pill, while it is pointed at.
             let pointed = s.side == Side::Pill && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if w == s.input);
@@ -1731,13 +1750,23 @@ impl App {
         let island = match &what {
             What::Widget(i) => *i,
             What::Weather | What::Quick(_) => Island::Status,
+            What::Start if self.st.cfg.bar.floating_panels => Island::Apps,
             What::Windows(_) => Island::Apps,
             _ => Island::Pill,
         };
         let from = from.or_else(|| {
             let s = self.screen(monitor)?;
-            let start = || s.island(Island::Apps).map(crate::views::bar::start_button);
-            (what == What::Start).then(start).flatten().or_else(|| s.island(island)).or_else(|| s.island(Island::Pill))
+            if what == What::Start {
+                return s.island(Island::Apps).or_else(|| s.island(Island::Pill));
+            }
+            if !self.st.cfg.bar.floating_panels || crate::overlay::panel_owner(&what).is_none() {
+                return s.island(island).or_else(|| s.island(Island::Pill));
+            }
+            // Keyboard shortcuts and deeper Quick settings pages use the same button as a click.
+            let target = if matches!(what, What::Quick(_)) { &What::Quick(Quick::Main) } else { &what };
+            let bar = s.surface(Slot::Bar(on.unwrap_or(island))).or_else(|| s.surface(Slot::Bar(Island::Pill)))?;
+            let button = bar.page.out.spots.iter().find(|b| matches!(&b.act, Act::Toggle(w) if w == target));
+            Some(button.map_or(bar.rect, |b| b.r.offset(bar.rect.x, bar.rect.y)))
         });
         let fresh = self.panel() != Some(&what);
         let was = std::mem::take(&mut self.soft);
@@ -1780,6 +1809,7 @@ impl App {
     }
     /// Have ready what a panel is going to show.
     fn prepare(&mut self, w: &What) {
+        self.st.mixer = false;
         let watch = matches!(w, What::Quick(Quick::Sound));
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
         match w {
@@ -1795,6 +1825,7 @@ impl App {
             What::Clips => self.open_clips(),
             What::Home => {
                 self.st.day = self.st.today();
+                self.st.agenda_more = 0.0;
                 self.st.now = util::local_now();
             }
             What::Quick(q) => {
@@ -1869,6 +1900,7 @@ impl App {
         }
     }
     pub fn open_menu(&mut self, what: What, monitor: isize, x: f32, y: f32) {
+        self.clear_tray_menu();
         self.shown.tip = None;
         self.cancel(Tick::Tip);
         self.focus = None;
@@ -1946,20 +1978,27 @@ impl App {
         crate::uia::announce(self, &format!("{title} {body}"));
         self.dirty |= topic::NOTES;
     }
-    /// A tray app can only take focus for its menu if the foreground app grants it.
+    /// Whether the tray icons are shown in a panel, which has the keyboard. On the bar they leave it where it is.
+    fn tray_in_panel(&self) -> bool {
+        self.panel() == Some(&What::Quick(Quick::Main))
+    }
+    /// A tray app can only take focus for its menu if the foreground app grants it. Until the menu is gone the bar stays
+    /// below it.
     pub fn begin_tray_menu(&mut self, input: isize, window: isize, pid: u32) {
         if pid == 0 || self.run.hands_off {
             return;
         }
-        if wins::foreground() != input {
+        let panel = self.tray_in_panel();
+        if panel && wins::foreground() != input {
             win::focus(input);
         }
         self.tray_menu = Some(TrayMenu { window, pid, input, focus: MenuFocus::Waiting });
-        self.after(Tick::TrayMenu, 500);
+        // On the bar nothing waits to be closed, so a slow program may take its time.
+        self.later(Tick::TrayMenu, if panel { 500 } else { 3000 });
     }
 
     pub fn resume_tray_input(&mut self, input: isize) {
-        if !self.run.hands_off && self.tray_menu.as_ref().is_some_and(|menu| menu.input == input) && wins::foreground() != input {
+        if !self.run.hands_off && self.tray_in_panel() && self.tray_menu.as_ref().is_some_and(|menu| menu.input == input) && wins::foreground() != input {
             win::focus(input);
         }
     }
@@ -1991,7 +2030,9 @@ impl App {
             tray_menu::Action::Restore => {
                 let input = menu.input;
                 self.clear_tray_menu();
-                win::focus(input);
+                if self.tray_in_panel() {
+                    win::focus(input);
+                }
             }
         }
     }
@@ -2188,7 +2229,7 @@ impl App {
         }
         if was.general.size != now.general.size || was.bar.edge != now.bar.edge || was.bar.all_screens != now.bar.all_screens {
             let open = self.shown.panel.clone();
-            let down = self.screens.iter().find_map(|s| s.surface(Slot::Sheet)).map_or(0.0, |s| s.page.scrolled());
+            let down = self.screens.iter().find_map(|s| s.surface(Slot::Sheet)).map_or((0.0, 0.0), |s| s.page.scrolled());
             self.start_over();
             // Stay in the settings while trying things out.
             if let Some(p) = open {
@@ -2222,6 +2263,11 @@ impl App {
         if was.feeds.calendars != now.feeds.calendars {
             self.st.events.clear();
             self.later(Tick::Calendars, 0);
+            if now.feeds.calendars.is_empty() {
+                self.deadlines(&[], true);
+            }
+        } else if was.feeds.deadlines != now.feeds.deadlines {
+            self.later(Tick::Calendars, 0);
         }
         if was.alerts.agents != now.alerts.agents {
             self.after(Tick::Agents, 0);
@@ -2242,7 +2288,7 @@ impl App {
         if was.bar.pins != now.bar.pins || was.bar.start_pins != now.bar.start_pins {
             crate::search::pins_changed(&mut self.st);
         }
-        if was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify {
+        if was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify || was.bar.icon_size != now.bar.icon_size {
             self.after(Tick::Restyle, 0);
         }
         self.dirty = topic::ALL;

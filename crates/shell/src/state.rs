@@ -2,7 +2,7 @@
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, Config, Island};
+use smooth_core::config::{Agents, AppsOn, Config, Island};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
@@ -63,6 +63,7 @@ pub enum Peek {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Quick {
     Main,
+    Tray,
     Wifi,
     Bluetooth,
     Sound,
@@ -79,8 +80,10 @@ pub enum Menu {
     Bar,
     Power,
     Stash(u64),
+    /// An event: when it starts and its title.
+    Event(i64, String),
     /// A program that may have nothing but its icon in the notification area.
-    Tray(u32),
+    Tray(Option<u32>, String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,6 +117,7 @@ pub enum Field {
     Search,
     Todo,
     Agenda,
+    Due,
     Timer,
     WifiPassword,
     Town,
@@ -137,6 +141,7 @@ pub enum Slide {
     Tint,
     /// How far the show along the bar moves.
     Swing,
+    IconSize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -194,6 +199,15 @@ pub enum Act {
     Edit(String),
     TodoDone(usize),
     TodoDelete(usize),
+    /// Make a to-do a deadline as well, or no longer.
+    TodoDue(usize),
+    /// Show a deadline among the things to do as well, or no longer.
+    TodoListed(usize),
+    DueDelete(usize),
+    /// Make an event a deadline, or no longer.
+    EventDue(i64, String),
+    /// Put an event on the list of things to do, or take it off.
+    EventListed(i64, String),
     NoteOpen(u32),
     /// Show a thread of T3 Code.
     Agent(String),
@@ -213,6 +227,7 @@ pub enum Act {
     Connect(String, bool),
     Disconnect,
     Output(String),
+    Mixer,
     Mute,
     MuteApp(String, bool),
     Mode(os::power::Mode),
@@ -372,9 +387,11 @@ pub struct State {
     pub wanted: RefCell<HashSet<String>>,
 
     pub track: Option<os::media::Track>,
+    pub players: Vec<os::media::Player>,
     pub cover: Option<(Arc<Pixels>, Rc<Bitmap>, Option<Color>)>,
     pub levels: [f32; os::audio::BANDS],
     pub sound: os::audio::Sound,
+    pub mixer: bool,
     pub net: os::net::Net,
     pub battery: Option<os::power::Battery>,
     pub screens: Vec<os::power::Screen>,
@@ -402,6 +419,8 @@ pub struct State {
     pub events: Vec<Event>,
     pub own: Vec<OwnEvent>,
     pub todos: Vec<Todo>,
+    /// The to-do that waits for its date in the field below the list.
+    pub due_for: Option<usize>,
     pub stash: Stash,
     pub screen: ScreenTime,
     pub accounts: Vec<Plan>,
@@ -417,6 +436,10 @@ pub struct State {
     pub tab: Tab,
     pub day: Date,
     pub month: bool,
+    /// How much taller than usual Home is, because someone scrolled.
+    pub agenda_more: f32,
+    /// An event of the day to bring into view.
+    pub agenda_seek: Option<usize>,
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
     pub results: Vec<Hit>,
@@ -431,6 +454,8 @@ pub struct State {
     /// The width of each of them over its height.
     pub shapes: BTreeMap<isize, f32>,
     pub monitor: isize,
+    /// The main one of the screens with a bar.
+    pub main: isize,
     pub claude_ready: bool,
     pub autostart: bool,
 }
@@ -460,9 +485,11 @@ impl State {
             icons: Default::default(),
             wanted: Default::default(),
             track: None,
+            players: vec![],
             cover: None,
             levels: Default::default(),
             sound: Default::default(),
+            mixer: false,
             net: Default::default(),
             battery: None,
             screens: vec![],
@@ -485,6 +512,7 @@ impl State {
             events: vec![],
             own: vec![],
             todos: vec![],
+            due_for: None,
             stash: Default::default(),
             screen: Default::default(),
             accounts: vec![],
@@ -498,6 +526,8 @@ impl State {
             tab: Tab::Stash,
             day: Date::of(now),
             month: false,
+            agenda_more: 0.0,
+            agenda_seek: None,
             drafts: Default::default(),
             field: None,
             results: vec![],
@@ -509,6 +539,7 @@ impl State {
             switch: vec![],
             shapes: BTreeMap::new(),
             monitor: 0,
+            main: 0,
             claude_ready: false,
             autostart: false,
         }
@@ -565,6 +596,28 @@ impl State {
     }
     pub fn pins(&self) -> &[String] {
         self.cfg.bar.pins.as_deref().unwrap_or(&self.taskbar_pins)
+    }
+    /// Whether the bar of a screen leaves out what is on the others.
+    fn own_only(&self, monitor: isize) -> bool {
+        let b = &self.cfg.bar;
+        b.all_screens && (b.apps_on == AppsOn::Own || b.apps_on == AppsOn::MainAndOwn && monitor != self.main)
+    }
+    /// The app buttons of one screen.
+    pub fn tasks_on(&self, monitor: isize) -> Vec<Task> {
+        if !self.own_only(monitor) {
+            return self.tasks.clone();
+        }
+        smooth_core::tasks::only(&self.tasks, monitor == self.main, |h| self.wins.iter().any(|w| w.hwnd == h && w.monitor == monitor))
+    }
+    /// The windows an app button of that screen stands for, front to back. If they are all elsewhere, those.
+    pub fn windows_on(&self, id: &str, monitor: isize) -> Vec<&os::wins::Win> {
+        let all: Vec<_> = self.wins.iter().filter(|w| self.owner.get(&w.hwnd).is_some_and(|o| o == id)).collect();
+        let own: Vec<_> = all.iter().copied().filter(|w| w.monitor == monitor).collect();
+        if own.is_empty() || !self.own_only(monitor) {
+            all
+        } else {
+            own
+        }
     }
     pub fn pill(&self) -> Pill {
         let now = Instant::now();
@@ -625,8 +678,26 @@ impl State {
             .map(|e| (if e.all_day { a } else { e.start }, if e.all_day { b } else { e.end }, e.title.clone(), e.place.clone(), None))
             .collect();
         v.extend(self.own.iter().enumerate().filter(|(_, e)| e.start >= a && e.start < b).map(|(i, e)| (e.start, e.start, e.title.clone(), String::new(), Some(i))));
-        v.sort_by(|a, b| a.0.cmp(&b.0).then(a.2.cmp(&b.2)));
+        // Those from a calendar are among its events already.
+        v.extend(self.todos.iter().filter(|t| t.from.is_none()).filter_map(|t| Some((t.due.filter(|d| (a..b).contains(d))?, t))).map(|(d, t)| (d, d, t.text.clone(), String::new(), None)));
+        v.sort_by(|a, b| (a.0, &a.2, a.1, &a.3).cmp(&(b.0, &b.2, b.1, &b.3)));
+        // The same event in two calendars is one event, but only if everything about it is the same.
+        v.dedup_by(|a, b| a.4.is_none() && b.4.is_none() && (a.0, a.1, &a.2, &a.3) == (b.0, b.1, &b.2, &b.3));
         v
+    }
+    /// An event as something to do: what it would be, and where it is if it is on a list already.
+    pub fn as_todo(&self, start: i64, title: &str) -> Option<(Todo, Option<usize>)> {
+        let day = Date::of(start);
+        let (_, end, ..) = self.agenda(day).into_iter().find(|e| e.0 == start && e.2 == title)?;
+        let due = if end - start >= 86400 { day.at(smooth_core::deadlines::MIDNIGHT) } else { start };
+        let uid = self.events.iter().find(|e| e.title == title && smooth_core::deadlines::due(e) == due).map_or("", |e| &e.uid);
+        let new = Todo { due: Some(due), from: smooth_core::deadlines::picked(uid), ..Todo::new(title.into(), day) };
+        let at = self.todos.iter().position(|t| t.text == title && (t.due == new.due || t.due.is_none() && t.from == new.from && t.day == day));
+        Some((new, at))
+    }
+    /// The things to do, with their places in the list.
+    pub fn to_do(&self) -> impl Iterator<Item = (usize, &Todo)> {
+        self.todos.iter().enumerate().filter(|(_, t)| t.listed && !t.hidden)
     }
     pub fn unread(&self) -> usize {
         self.notes.len()
@@ -637,14 +708,42 @@ impl State {
 mod tests {
     use super::*;
     #[test]
+    fn a_second_screen_shows_what_is_on_it() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None });
+        st.main = 1;
+        for (hwnd, id, monitor) in [(10, "a", 1), (11, "a", 2), (12, "b", 1)] {
+            st.wins.push(os::wins::Win { hwnd, title: "x".into(), aumid: id.into(), exe: String::new(), pid: 1, minimized: false, monitor });
+            st.owner.insert(hwnd, id.into());
+        }
+        let task = |id: &str, windows: &[isize], pinned| Task { id: id.into(), windows: windows.to_vec(), pinned };
+        st.tasks = vec![task("pin", &[], true), task("a", &[10, 11], false), task("b", &[12], false)];
+        let shown = |st: &State, m| st.tasks_on(m).iter().map(|t| format!("{}{}", t.id, t.windows.len())).collect::<Vec<_>>().join(" ");
+        let windows = |st: &State, id, m| st.windows_on(id, m).iter().map(|w| w.hwnd).collect::<Vec<_>>();
+        assert_eq!((shown(&st, 1), shown(&st, 2)), ("pin0 a2 b1".into(), "pin0 a2 b1".into()));
+        st.cfg.bar.apps_on = AppsOn::MainAndOwn;
+        assert_eq!((shown(&st, 1), shown(&st, 2)), ("pin0 a2 b1".into(), "a1".into()));
+        assert_eq!((windows(&st, "a", 1), windows(&st, "a", 2)), (vec![10, 11], vec![11]));
+        assert_eq!(windows(&st, "b", 2), [12], "better the one elsewhere than a second one");
+        st.cfg.bar.apps_on = AppsOn::Own;
+        assert_eq!((shown(&st, 1), shown(&st, 2)), ("pin0 a1 b1".into(), "a1".into()));
+        // With a single bar nothing may go missing.
+        st.cfg.bar.all_screens = false;
+        assert_eq!(shown(&st, 1), "pin0 a2 b1");
+    }
+    #[test]
     fn a_holiday_lasts_all_day() {
-        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false });
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None });
         let d = Date::new(2026, 12, 24);
-        st.events = vec![Event { title: "Holiday".into(), place: String::new(), start: d.at(0), end: d.add(2).at(0), all_day: true }];
+        st.events = vec![Event { uid: String::new(), title: "Holiday".into(), place: String::new(), start: d.at(0), end: d.add(2).at(0), all_day: true }];
         for day in [d, d.add(1)] {
             let v = st.agenda(day);
             assert_eq!((v.len(), v[0].0, v[0].1), (1, day.at(0), day.add(1).at(0)));
         }
         assert!(st.agenda(d.add(2)).is_empty());
+        st.events.push(st.events[0].clone());
+        assert_eq!(st.agenda(d).len(), 1, "in two calendars, but one event");
+        let talk = |place: &str, hours: i64| Event { uid: String::new(), title: "Talk".into(), place: place.into(), start: d.at(720), end: d.at(720 + hours * 60), all_day: false };
+        st.events = vec![talk("Room 309", 2), talk("Room 300", 1), talk("Room 300", 2)];
+        assert_eq!(st.agenda(d).len(), 3, "another room or another length is another event");
     }
 }

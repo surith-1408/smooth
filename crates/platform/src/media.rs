@@ -70,6 +70,97 @@ pub enum Cmd {
     Shuffle(bool),
     /// Follow the next app that has something to play, or the one before.
     Other(bool),
+    Players,
+    Preview(u64, Button),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Button {
+    Previous,
+    Play,
+    Pause,
+    Next,
+}
+
+/// Window previews need only the transport state, even for players that are not current.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Player {
+    pub key: u64,
+    pub app: String,
+    pub playing: bool,
+    pub can_play_pause: bool,
+    pub can_prev: bool,
+    pub can_next: bool,
+}
+
+struct Transport {
+    key: u64,
+    app: String,
+    session: Session,
+    token: i64,
+    title: i64,
+}
+impl Transport {
+    fn new(key: u64, session: Session, tx: &Sender<Cmd>) -> Result<Self> {
+        let app = session.SourceAppUserModelId()?.to_string();
+        let (tx, on_title) = (tx.clone(), tx.clone());
+        // A tab that is about to play says so before it has a title.
+        let title = session.MediaPropertiesChanged(&TypedEventHandler::new(move |_, _| {
+            let _ = on_title.send(Cmd::Players);
+            Ok(())
+        }))?;
+        let token = session.PlaybackInfoChanged(&TypedEventHandler::new(move |_, _| {
+            let _ = tx.send(Cmd::Players);
+            Ok(())
+        }))?;
+        Ok(Self { key, app, session, token, title })
+    }
+
+    fn state(&self) -> Result<Player> {
+        let info = self.session.GetPlaybackInfo()?;
+        let c = info.Controls()?;
+        let playing = info.PlaybackStatus()? == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
+        Ok(Player {
+            key: self.key,
+            app: self.app.clone(),
+            playing,
+            can_play_pause: c.IsPlayPauseToggleEnabled()? || if playing { c.IsPauseEnabled()? } else { c.IsPlayEnabled()? },
+            can_prev: c.IsPreviousEnabled()?,
+            can_next: c.IsNextEnabled()?,
+        })
+    }
+
+    fn press(&self, button: Button) -> Result<()> {
+        let s = &self.session;
+        let info = s.GetPlaybackInfo()?;
+        let c = info.Controls()?;
+        let playing = info.PlaybackStatus()? == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
+        match button {
+            Button::Previous if c.IsPreviousEnabled()? => {
+                s.TrySkipPreviousAsync()?;
+            }
+            Button::Next if c.IsNextEnabled()? => {
+                s.TrySkipNextAsync()?;
+            }
+            Button::Pause if playing && c.IsPauseEnabled()? => {
+                s.TryPauseAsync()?;
+            }
+            Button::Play if !playing && c.IsPlayEnabled()? => {
+                s.TryPlayAsync()?;
+            }
+            Button::Play | Button::Pause if playing == (button == Button::Pause) && c.IsPlayPauseToggleEnabled()? => {
+                s.TryTogglePlayPauseAsync()?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+impl Drop for Transport {
+    fn drop(&mut self) {
+        let _ = self.session.RemovePlaybackInfoChanged(self.token);
+        let _ = self.session.RemoveMediaPropertiesChanged(self.title);
+    }
 }
 
 const TICKS: f64 = 1e7;
@@ -157,7 +248,27 @@ fn named(ids: impl Iterator<Item = String>) -> Vec<Name> {
     out
 }
 
-pub fn start(post: Post<Option<Track>>) -> Sender<Cmd> {
+/// Whether there is anything to show of a player. Browsers have some for tabs that play nothing.
+fn titled(s: &Session) -> bool {
+    s.TryGetMediaPropertiesAsync().and_then(|a| a.join()).and_then(|p| p.Title()).is_ok_and(|t| !t.is_empty())
+}
+fn plays(s: &Session) -> bool {
+    s.GetPlaybackInfo().and_then(|i| i.PlaybackStatus()).is_ok_and(|p| p == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing)
+}
+/// Which player to follow: the one somebody swiped to, the one Windows means, one that plays, any. One without a title
+/// is passed over, for then nothing would be shown, though another one plays.
+fn choose(titled: &[bool], plays: impl Fn(usize) -> bool, picked: Option<usize>, current: Option<usize>) -> Option<usize> {
+    let good = |i: &usize| titled.get(*i) == Some(&true);
+    let all = || (0..titled.len()).filter(good);
+    picked.filter(good).or(current.filter(good)).or_else(|| all().find(|i| plays(*i))).or_else(|| all().next()).or(current)
+}
+/// The next player in this order that has something to show, or the one before.
+fn step(order: &[usize], titled: &[bool], at: usize, back: bool) -> Option<usize> {
+    let n = order.len();
+    (1..=n).map(|k| order[(at + if back { n - k } else { k }) % n]).find(|i| titled[*i])
+}
+
+pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Sender<Cmd> {
     let (tx, rx) = channel();
     let own = tx.clone();
     crate::util::thread("media", move || {
@@ -177,18 +288,51 @@ pub fn start(post: Post<Option<Track>>) -> Sender<Cmd> {
         let mut song = (String::new(), String::new(), None);
         let mut last: Option<Track> = None;
         let mut cmd = Cmd::Sessions;
+        let mut transports = Vec::new();
+        let mut players = Vec::new();
+        let mut sequence = 0;
+        let mut all: Vec<Session> = vec![];
+        let mut shows: Vec<bool> = vec![];
         loop {
-            let all: Vec<Session> = m.GetSessions().map(|v| v.into_iter().collect()).unwrap_or_default();
+            if cmd == Cmd::Sessions {
+                all = m.GetSessions().map(|v| v.into_iter().collect()).unwrap_or_default();
+                // A stale preview click must never control a replacement session.
+                transports = all
+                    .iter()
+                    .filter_map(|s| {
+                        sequence += 1;
+                        Transport::new(sequence, s.clone(), &own).ok()
+                    })
+                    .collect();
+            }
+            if let Cmd::Preview(key, button) = cmd {
+                if let Some(p) = transports.iter().find(|p| p.key == key) {
+                    let _ = p.press(button);
+                }
+            }
+            if matches!(cmd, Cmd::Sessions | Cmd::Players) {
+                let next: Vec<_> = transports.iter().filter_map(|p| p.state().ok()).collect();
+                if players != next {
+                    players = next;
+                    post_players(players.clone());
+                }
+            }
             // Windows lists them by what was used last. Going through them needs an order that stays.
             let names = named(all.iter().map(|s| s.SourceAppUserModelId().map(|h| h.to_string()).unwrap_or_default()));
             let mut order: Vec<usize> = (0..all.len()).collect();
             order.sort_by_key(|i| &names[*i]);
+            if matches!(cmd, Cmd::Sessions | Cmd::Players | Cmd::Other(_)) {
+                shows = all.iter().map(titled).collect();
+            }
             if let (Cmd::Other(back), true) = (cmd, all.len() > 1) {
                 let at = watch.as_ref().and_then(|w| order.iter().position(|i| all[*i] == w.session)).or_else(|| order.iter().position(|i| Some(&names[*i]) == picked.as_ref())).unwrap_or(0);
-                picked = Some(names[order[(at + if back { all.len() - 1 } else { 1 }) % all.len()]].clone());
+                picked = step(&order, &shows, at, back).map(|i| names[i].clone()).or(picked);
             }
-            if matches!(cmd, Cmd::Sessions | Cmd::Other(_)) || watch.is_none() {
-                let chosen = picked.as_ref().and_then(|p| names.iter().position(|n| n == p)).map(|i| all[i].clone()).or_else(|| m.GetCurrentSession().ok());
+            if matches!(cmd, Cmd::Sessions | Cmd::Players | Cmd::Other(_)) || watch.is_none() {
+                let current = m.GetCurrentSession().ok();
+                let of_picked = picked.as_ref().and_then(|p| names.iter().position(|n| n == p));
+                let of_current = current.as_ref().and_then(|c| all.iter().position(|s| s == c));
+                let chosen = choose(&shows, |i| plays(&all[i]), of_picked, of_current).map(|i| all[i].clone()).or(current);
                 let same = matches!((&watch, &chosen), (Some(w), Some(c)) if w.session == *c);
                 if !same {
                     watch = chosen.and_then(|c| Watch::new(c, &own).ok());
@@ -220,8 +364,9 @@ pub fn start(post: Post<Option<Track>>) -> Sender<Cmd> {
             } else {
                 song = Default::default();
             }
-            let place = |w: &Watch| order.iter().position(|i| all[*i] == w.session).unwrap_or(0);
-            let now = watch.as_ref().and_then(|w| read(&w.session, &song, (place(w), all.len())).ok()).filter(|t| !t.title.is_empty());
+            let seen: Vec<usize> = order.iter().copied().filter(|i| shows[*i]).collect();
+            let place = |w: &Watch| seen.iter().position(|i| all[*i] == w.session).unwrap_or(0);
+            let now = watch.as_ref().and_then(|w| read(&w.session, &song, (place(w), seen.len())).ok()).filter(|t| !t.title.is_empty());
             if now != last {
                 last = now.clone();
                 post(now);
@@ -245,6 +390,18 @@ pub fn start(post: Post<Option<Track>>) -> Sender<Cmd> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_player_with_nothing_to_show_is_passed_over() {
+        let t = [true, false, true];
+        assert_eq!(choose(&t, |_| false, Some(1), Some(0)), Some(0), "swiped to, but its title is gone");
+        assert_eq!(choose(&t, |_| false, Some(2), Some(0)), Some(2));
+        assert_eq!(choose(&t, |i| i == 2, None, Some(1)), Some(2), "rather one that plays");
+        assert_eq!(choose(&[false], |_| true, None, Some(0)), Some(0));
+        let order = [0, 1, 2];
+        assert_eq!((step(&order, &t, 0, false), step(&order, &t, 2, true), step(&order, &t, 2, false)), (Some(2), Some(0), Some(0)));
+        assert_eq!(step(&order, &[true, false, false], 0, false), Some(0), "the only one");
+        assert_eq!(step(&[], &[], 0, false), None);
+    }
     #[test]
     fn two_players_of_one_app_are_two() {
         let v = named(["Browser", "Music", "Browser"].map(String::from).into_iter());

@@ -37,8 +37,12 @@ pub struct Panel {
 }
 impl Panel {
     /// The island that has turned into it, if one has.
-    pub fn island(&self) -> Option<Island> {
-        self.on.filter(|_| moves(&self.what)).or(grows_from(&self.what))
+    pub fn island(&self, st: &State) -> Option<Island> {
+        self.owner().filter(|_| !st.cfg.bar.floating_panels)
+    }
+    /// The one it was called from, whether it grows out of it or floats beside it.
+    pub fn owner(&self) -> Option<Island> {
+        self.on.filter(|_| moves(&self.what)).or(panel_owner(&self.what))
     }
 }
 
@@ -62,8 +66,8 @@ pub struct Cargo {
     pub parts: Option<(isize, Option<(usize, usize)>)>,
 }
 
-/// Which island a panel grows out of when nothing else is said, if it does.
-fn grows_from(w: &What) -> Option<Island> {
+/// The island a panel belongs to when nothing else is said, if it does, also when it is set to float.
+pub fn panel_owner(w: &What) -> Option<Island> {
     match w {
         What::Home | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
         What::Quick(_) => Some(Island::Status),
@@ -478,8 +482,19 @@ impl Overlay {
         let sh = self.gfx.shared.clone();
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);
         let (panel, menu, tip) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.picker).or_else(|| mine(&shown.tip)));
-        let grown = panel.as_ref().and_then(|p| Some((p.island()?, views::size(st, &sh, self.ctx, &p.what))));
+        let grown = panel.as_ref().and_then(|p| Some((p.island(st)?, views::size(st, &sh, self.ctx, &p.what))));
         let mut places = layout::islands(st, &sh, &mut self.ctx, grown);
+        // Adding a pin changes the width of the whole bar. Keep the switches under the pointer.
+        if matches!(panel.as_ref().map(|p| &p.what), Some(What::Quick(Quick::Tray))) {
+            let old = self.surface(Slot::Bar(Island::Status)).filter(|s| s.what == What::Quick(Quick::Tray));
+            if let (Some(old), Some((_, new))) = (old, places.iter().find(|p| p.0 == Island::Status)) {
+                let dx = old.rect.x - new.x;
+                places.retain_mut(|(i, r)| {
+                    r.x += dx;
+                    *i == Island::Status || (r.x >= layout::MARGIN && r.right() <= self.ctx.w - layout::MARGIN)
+                });
+            }
+        }
         if self.alone {
             if let Some(p) = places.iter_mut().find(|p| p.0 == Island::Pill) {
                 p.1.x = ((self.ctx.w - p.1.w) / 2.0).round();
@@ -499,7 +514,7 @@ impl Overlay {
 
         let mut old = std::mem::take(&mut self.bar);
         for (i, r) in &places {
-            let what = panel.as_ref().filter(|p| p.island() == Some(*i)).map(|p| p.what.clone()).unwrap_or(What::Island(*i));
+            let what = panel.as_ref().filter(|_| grown.is_some_and(|(owner, _)| owner == *i)).map(|p| p.what.clone()).unwrap_or(What::Island(*i));
             match old.iter().position(|b| b.0 == *i) {
                 Some(k) => {
                     let (_, mut s) = old.remove(k);
@@ -553,15 +568,19 @@ impl Overlay {
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
 
         // What floats: at most one popover, one sheet, one menu, one tooltip.
-        let floating = |p: &Option<Panel>, sheet: bool| p.clone().filter(|p| p.island().is_none() && in_the_middle(&p.what) == sheet);
+        let floating = |p: &Option<Panel>, sheet: bool| p.clone().filter(|p| grown.is_none() && in_the_middle(&p.what) == sheet);
         let apps = places.iter().find(|i| i.0 == Island::Apps && st.cfg.bar.magnify).map(|i| i.1);
         let rect_of = |p: &Panel| {
             let s = views::size(st, &sh, cx.ctx, &p.what);
+            // Over the middle of all the apps, wherever they are by now: the bar may just have closed another panel.
+            let start = places.iter().find(|i| i.0 == Island::Apps).map_or(p.from, |i| i.1);
             match &p.what {
+                What::Start => layout::above(st, cx.ctx, start, s, 10.0),
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
                 What::Tip(_) => layout::above(st, cx.ctx, p.from, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { 19.0 } else { 9.0 }),
+                w if st.cfg.bar.floating_panels && panel_owner(w).is_some() => layout::popover(st, cx.ctx, p.from, s),
                 _ => layout::above(st, cx.ctx, p.from, s, 10.0),
             }
         };
@@ -1082,6 +1101,22 @@ impl Drop for Overlay {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn floating_panels_leave_their_islands_in_place() {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None };
+        let mut st = State::new(Default::default(), look);
+        for floating in [false, true, false] {
+            st.cfg.bar.floating_panels = floating;
+            let grows = |what: What, on| Panel { what, monitor: 0, from: Rect::default(), on }.island(&st);
+            for what in [What::Home, What::Clips, What::Code, What::Shot, What::Update] {
+                assert_eq!(grows(what, None), (!floating).then_some(Island::Pill));
+            }
+            assert_eq!(grows(What::Home, Some(Island::Status)), (!floating).then_some(Island::Status), "where it was called from");
+            assert_eq!(grows(What::Quick(Quick::Main), None), (!floating).then_some(Island::Status));
+            assert_eq!(grows(What::Widget(Island::Github), None), None);
+            assert_eq!(grows(What::Start, None), None);
+        }
+    }
     #[test]
     fn the_bar_leaves_only_when_nobody_needs_it() {
         let away = Scene { away: true, ..Default::default() };

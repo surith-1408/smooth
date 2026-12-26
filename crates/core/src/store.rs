@@ -82,6 +82,26 @@ pub struct Todo {
     pub text: String,
     pub done: bool,
     pub day: Date,
+    /// By when, in local seconds. With it this is a deadline too.
+    #[serde(default)]
+    pub due: Option<i64>,
+    /// Which entry of a calendar it comes from.
+    #[serde(default)]
+    pub from: Option<String>,
+    /// Shown among the things to do. A deadline need not be.
+    #[serde(default = "yes")]
+    pub listed: bool,
+    /// Taken off the list, though a calendar still has it.
+    #[serde(default)]
+    pub hidden: bool,
+}
+fn yes() -> bool {
+    true
+}
+impl Todo {
+    pub fn new(text: String, day: Date) -> Self {
+        Self { text, done: false, day, due: None, from: None, listed: true, hidden: false }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -124,12 +144,17 @@ mod tests {
         assert_eq!(KeptTimer::default().now(0), None);
     }
     #[test]
+    fn to_dos_of_earlier_versions_stay_to_dos() {
+        let t: Todo = serde_json::from_str(r#"{"text":"x","done":false,"day":{"y":2026,"m":1,"d":2}}"#).unwrap();
+        assert_eq!(t, Todo::new("x".into(), Date::new(2026, 1, 2)));
+    }
+    #[test]
     fn broken_file_is_kept() {
         let p = std::env::temp_dir().join(format!("smooth-test-{}.json", std::process::id()));
         std::fs::write(&p, "{oops").unwrap();
         let v: Vec<Todo> = load(&p);
         assert!(v.is_empty() && p.with_extension("bad").exists());
-        save(&p, &vec![Todo { text: "x".into(), done: true, day: Date::new(2026, 1, 2) }]).unwrap();
+        save(&p, &vec![Todo { done: true, ..Todo::new("x".into(), Date::new(2026, 1, 2)) }]).unwrap();
         assert_eq!(load::<Vec<Todo>>(&p).len(), 1);
         let _ = std::fs::remove_file(&p);
         let _ = std::fs::remove_file(p.with_extension("bad"));
