@@ -197,6 +197,12 @@ fn length(v: &str) -> Option<i64> {
     (any && num.is_empty()).then_some(total)
 }
 
+/// Whether this is a calendar with nothing missing at its end, as after a connection that broke off.
+pub fn whole(text: &str) -> bool {
+    // Some servers put a note of their own behind it.
+    text.rfind("BEGIN:VCALENDAR").is_some_and(|at| text[at..].contains("\nEND:VCALENDAR"))
+}
+
 /// Everything touching `from..to` (days, `to` excluded). `to_local` turns UTC seconds into local ones.
 pub fn events(text: &str, from: Date, to: Date, to_local: &dyn Fn(i64) -> i64) -> Vec<Event> {
     let unfolded = text.replace("\r\n", "\n").replace("\n ", "").replace("\n\t", "");
@@ -330,19 +336,23 @@ fn repeat(rule: &str, start: i64, lo: i64, hi: i64, to_local: &dyn Fn(i64) -> i6
     };
     let skipped = if every > 0 && left == i64::MAX { ((lo.saturating_sub(start) / DAY) / every - 1).max(0) } else { 0 };
     // The days of these months that fit, each once and in order, before COUNT and UNTIL are applied.
-    let fitting = |months: &[Date]| -> Vec<Date> {
-        let fits = |first: &Date, day: i64| {
-            let len = first.month_len() as i64;
+    // For a rule about a whole year ("the 20th Monday") that is one long month.
+    let fitting = |spans: &[(Date, i64)]| -> Vec<Date> {
+        let fits = |first: &Date, len: i64, day: i64| {
             let w = (first.weekday() + day as usize) % 7;
             let nth = day / 7 + 1;
             let from_end = -((len - 1 - day) / 7 + 1);
-            (by.is_empty() || by.iter().any(|&(n, weekday)| w == weekday && (n == 0 || n == nth || n == from_end))) && (dates.is_empty() || dates.contains(&(day + 1)) || dates.contains(&(day - len)))
+            (by.is_empty() || by.iter().any(|&(n, weekday)| w == weekday && (n == 0 || n == nth || n == from_end))) && {
+                let d = if dates.is_empty() { *first } else { first.add(day) };
+                dates.is_empty() || dates.contains(&(d.d as i64)) || dates.contains(&(d.d as i64 - 1 - d.month_len() as i64))
+            }
         };
-        let days: Vec<Date> = months.iter().flat_map(|first| (0..first.month_len() as i64).filter(|&day| fits(first, day)).map(|day| first.add(day))).collect();
+        let days: Vec<Date> = spans.iter().flat_map(|(first, len)| (0..*len).filter(|&day| fits(first, *len, day)).map(|day| first.add(day))).collect();
         // "The second Tuesday" is `BYDAY=TU;BYSETPOS=2` in some programs, "the last working day" in all of them.
         let n = days.len() as i64;
         days.into_iter().zip(1..).filter(|(_, i)| places.is_empty() || places.contains(i) || places.contains(&(i - n - 1))).map(|d| d.0).collect()
     };
+    let month = |first: Date| (first, first.month_len() as i64);
     let mut emit = |d: Date| -> bool {
         let t = d.days() * DAY + tod;
         if t < start {
@@ -390,12 +400,19 @@ fn repeat(rule: &str, start: i64, lo: i64, hi: i64, to_local: &dyn Fn(i64) -> i6
             }
             "MONTHLY" => {
                 let first = Date { d: 1, ..d0 }.add_months(k as i32);
-                first.days() * DAY < hi && fitting(&[first]).into_iter().all(&mut emit)
+                first.days() * DAY < hi && fitting(&[month(first)]).into_iter().all(&mut emit)
             }
             // "The fourth Thursday of November". Time zones say in the same way when their clocks change.
             "YEARLY" if !months.is_empty() => {
-                let firsts: Vec<Date> = months.iter().map(|&m| Date { y: d0.y + k as i32, m: m as u8, d: 1 }).collect();
-                firsts[0].days() * DAY < hi && fitting(&firsts).into_iter().all(&mut emit)
+                let all: Vec<_> = months.iter().map(|&m| month(Date { y: d0.y + k as i32, m: m as u8, d: 1 })).collect();
+                all[0].0.days() * DAY < hi && fitting(&all).into_iter().all(&mut emit)
+            }
+            "YEARLY" if !by.is_empty() && get("BYWEEKNO").or(get("BYYEARDAY")).is_none() => {
+                // As much work as twelve months.
+                *steps = steps.saturating_sub(11);
+                let first = Date { y: d0.y + k as i32, m: 1, d: 1 };
+                let len = Date { y: first.y + 1, ..first }.days() - first.days();
+                first.days() * DAY < hi && fitting(&[(first, len)]).into_iter().all(&mut emit)
             }
             "YEARLY" => {
                 let d = Date { y: d0.y + k as i32, ..d0 };
@@ -530,6 +547,17 @@ mod tests {
         assert_eq!(days("FREQ=YEARLY;BYMONTH=12,11;BYMONTHDAY=24", "20251124T090000", 60), ["2026-11-24", "2026-12-24"]);
         assert_eq!(days("FREQ=MONTHLY;BYMONTHDAY=1,-1", "20251101T090000", 61), ["2026-11-01", "2026-11-30", "2026-12-01", "2026-12-31"]);
         assert_eq!(days("FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30", "20260101T090000", 400), [""; 0]);
+        assert_eq!(days("FREQ=YEARLY;BYDAY=20MO", "20260518T090000", 365), ["2027-05-17"], "the 20th Monday of the year");
+        assert_eq!(days("FREQ=YEARLY;BYDAY=-1FR", "20251226T090000", 450), ["2026-12-25", "2027-12-31"], "the last Friday of the year");
+        assert_eq!(days("FREQ=YEARLY;BYDAY=MO", "20261102T090000", 14), ["2026-11-02", "2026-11-09"], "every Monday");
+        assert_eq!(days("FREQ=YEARLY;BYDAY=FR;BYMONTHDAY=13", "20260213T090000", 300), ["2026-11-13", "2027-08-13"]);
+    }
+    #[test]
+    fn a_calendar_that_was_cut_off() {
+        let t = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        assert!(whole(t));
+        assert!(!whole(&t[..t.len() - 5]) && !whole("<html>") && !whole(""));
+        assert!(whole(&format!("{t}<!-- cached -->")) && !whole(&format!("{t}BEGIN:VCALENDAR\r\n")));
     }
     #[test]
     fn weeks_begin_where_the_rule_says() {

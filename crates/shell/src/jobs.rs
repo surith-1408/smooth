@@ -20,7 +20,24 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
-/// Everything that arrives from other threads.
+/// Which of several answers to the same question counts. A slow one may arrive after a newer one, or after what it is
+/// about was removed from the settings. Each answer carries the number of its question.
+pub struct Turn(AtomicU64);
+impl Turn {
+    /// Another question: answers to the ones before no longer count.
+    pub fn next(&self) -> u64 {
+        self.0.fetch_add(1, SeqCst) + 1
+    }
+    pub fn counts(&self, turn: u64) -> bool {
+        self.0.load(SeqCst) == turn
+    }
+}
+pub static WEATHER: Turn = Turn(AtomicU64::new(0));
+pub static TOWNS: Turn = Turn(AtomicU64::new(0));
+pub static CALENDARS: Turn = Turn(AtomicU64::new(0));
+pub static GITHUB: Turn = Turn(AtomicU64::new(0));
+
+/// Everything that arrives from other threads. A number in front is the turn it belongs to.
 pub enum Msg {
     Key(os::keys::Key),
     Track(Option<os::media::Track>),
@@ -51,11 +68,11 @@ pub enum Msg {
     Name(String, String),
     Recent(Vec<(String, String)>),
     Files(String, Vec<os::files::Hit>),
-    Weather(Option<Weather>),
-    Towns(Vec<Town>),
+    Weather(u64, Option<Weather>),
+    Towns(u64, Vec<Town>),
     /// The events, the deadlines among them, and whether every calendar could be read.
-    Events(Vec<Event>, Vec<smooth_core::deadlines::Found>, bool),
-    Github(Vec<(Date, u8, u32)>),
+    Events(u64, Vec<Event>, Vec<smooth_core::deadlines::Found>, bool),
+    Github(u64, Vec<(Date, u8, u32)>),
     Limits(Vec<Plan>, Found),
     Release(crate::update::Answer),
     /// How much of the new version is here, 0–1.
@@ -324,20 +341,22 @@ pub fn weather(link: &Link, t: &Town) {
         "https://api.open-meteo.com/v1/forecast?latitude={:.3}&longitude={:.3}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day&hourly=temperature_2m,weather_code,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=7",
         t.lat, t.lon
     );
-    let link = link.clone();
-    thread("weather", move || link.send(Msg::Weather(os::web::get(&url).ok().and_then(|j| feeds::weather(&j)))));
+    let (link, turn) = (link.clone(), WEATHER.next());
+    thread("weather", move || link.send(Msg::Weather(turn, os::web::get(&url).ok().and_then(|j| feeds::weather(&j)))));
 }
 pub fn towns(link: &Link, name: &str) {
     // It knows `zh`, but not `zh-tw`.
     let lang = smooth_core::i18n::language_code().split('-').next().unwrap_or("en");
     let url = format!("https://geocoding-api.open-meteo.com/v1/search?count=6&language={lang}&name={}", smooth_core::search::encode(name));
-    let link = link.clone();
-    thread("towns", move || link.send(Msg::Towns(os::web::get(&url).map(|j| feeds::towns(&j)).unwrap_or_default())));
+    let (link, turn) = (link.clone(), TOWNS.next());
+    thread("towns", move || link.send(Msg::Towns(turn, os::web::get(&url).map(|j| feeds::towns(&j)).unwrap_or_default())));
 }
 /// Calendars from last year to next year; a calendar that cannot be fetched keeps its last copy.
 /// Each comes with whether it is used for deadlines.
 pub fn calendars(link: &Link, urls: Vec<(String, bool)>) {
-    let link = link.clone();
+    // Many years of appointments can be longer than other documents.
+    const LARGEST: usize = 32 << 20;
+    let (link, turn) = (link.clone(), CALENDARS.next());
     thread("calendars", move || {
         let today = Date::of(os::util::local_now());
         let dir = data_dir().join("calendars");
@@ -345,8 +364,8 @@ pub fn calendars(link: &Link, urls: Vec<(String, bool)>) {
         let (mut all, mut found, mut whole) = (vec![], vec![], true);
         for (u, deadlines) in &urls {
             let copy = dir.join(format!("{:016x}.ics", hash(u)));
-            let text = match os::web::get(u) {
-                Ok(t) if t.contains("BEGIN:VCALENDAR") => {
+            let text = match os::web::get_up_to(u, LARGEST) {
+                Ok(t) if ics::whole(&t) => {
                     let _ = smooth_core::store::write_atomic(&copy, t.as_bytes());
                     t
                 }
@@ -360,7 +379,7 @@ pub fn calendars(link: &Link, urls: Vec<(String, bool)>) {
             all.extend(events);
         }
         all.sort_by_key(|e| e.start);
-        link.send(Msg::Events(all, found, whole));
+        link.send(Msg::Events(turn, all, found, whole));
     });
 }
 fn hash(s: &str) -> u64 {
@@ -371,10 +390,10 @@ pub fn github(link: &Link, user: &str) {
         return;
     }
     let url = format!("https://github.com/users/{user}/contributions");
-    let link = link.clone();
+    let (link, turn) = (link.clone(), GITHUB.next());
     thread("github", move || {
         if let Ok(t) = os::web::get(&url) {
-            link.send(Msg::Github(feeds::contributions(&t)));
+            link.send(Msg::Github(turn, feeds::contributions(&t)));
         }
     });
 }
