@@ -36,6 +36,8 @@ Everything that is new in the original Smooth 0.5.0.
 
 - A day with many events scrolls, and no longer covers the line where you add one. A small mark on the right shows where in the day
   you are.
+- The calendar stays where it is while you go from day to day and month to month.
+- An event that is in two of your calendars shows once.
 - Titles from Canvas come without the number of the course.
 - SourceTree and other programs that show their progress on the taskbar no longer crash at their start.
 - Menus of icons in the background stay open, and the bar no longer covers their last entries.
