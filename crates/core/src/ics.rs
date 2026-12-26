@@ -1,6 +1,6 @@
 //! Reads calendars in iCalendar form and lists what happens between two days.
 use crate::date::{Date, DAY};
-use std::collections::HashSet;
+use std::collections::{BinaryHeap, HashSet};
 
 /// More than anybody has, but a file from the internet can say anything: that ten thousand things happen every day,
 /// say, with a novel for a title.
@@ -243,8 +243,9 @@ pub fn events(text: &str, from: Date, to: Date, to_local: &dyn Fn(i64) -> i64) -
     }
     let moved: HashSet<(&str, i64)> = raws.iter().filter_map(|r| r.recurrence_id.map(|t| (r.uid.as_str(), t))).collect();
     let mut steps = STEPS;
-    let mut out = Vec::new();
-    for r in &raws {
+    // When more happens than fits, what comes first is kept: the start, which event it is and its length, the largest start on top.
+    let mut kept: BinaryHeap<(i64, usize, i64)> = BinaryHeap::new();
+    for (at, r) in raws.iter().enumerate() {
         let Some((first, all_day, zone)) = r.start else { continue };
         if r.cancelled {
             continue;
@@ -265,13 +266,24 @@ pub fn events(text: &str, from: Date, to: Date, to_local: &dyn Fn(i64) -> i64) -
         for s in starts {
             let gone = skip.contains(&s) || r.recurrence_id.is_none() && moved.contains(&(r.uid.as_str(), s));
             if !gone && s < hi && (s + len > lo || s >= lo) {
-                if out.len() == EVENTS {
-                    break;
+                if kept.len() == EVENTS {
+                    // The starts are in order, so the rest of this event come later still.
+                    if kept.peek().is_some_and(|k| k.0 <= s) {
+                        break;
+                    }
+                    kept.pop();
                 }
-                out.push(Event { uid: r.uid.clone(), title: r.title.clone(), place: r.place.clone(), start: s, end: s + len, all_day });
+                kept.push((s, at, len));
             }
         }
     }
+    let mut out: Vec<Event> = kept
+        .into_iter()
+        .map(|(s, at, len)| {
+            let r = &raws[at];
+            Event { uid: r.uid.clone(), title: r.title.clone(), place: r.place.clone(), start: s, end: s + len, all_day: r.start.is_some_and(|x| x.1) }
+        })
+        .collect();
     out.sort_by(|a, b| (a.start, &a.title).cmp(&(b.start, &b.title)));
     out
 }
@@ -432,6 +444,18 @@ mod tests {
         // Old and still going on is nothing special.
         assert_eq!(of("DTSTART:19500102T100000\nRRULE:FREQ=DAILY;INTERVAL=2", 1).len(), 215);
         assert_eq!(of("DTSTART:19500102T100000\nRRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,MO,TH", 1).len(), 62);
+    }
+    #[test]
+    fn a_full_calendar_keeps_the_first_days() {
+        // Sixty events every day are more than fit. What is cut off is at the end, never one of the sixty on the first day.
+        let from = Date::new(2026, 12, 1);
+        let t: String = (0..60).map(|n| format!("BEGIN:VEVENT\nUID:{n}\nSUMMARY:{n}\nDTSTART:20260101T{:02}0000\nRRULE:FREQ=DAILY\nEND:VEVENT\n", n % 24)).collect();
+        let all = events(&t, from, from.add(430), &|u| u);
+        assert_eq!(all.len(), EVENTS);
+        let first: HashSet<&str> = all.iter().filter(|e| Date::of(e.start) == from).map(|e| e.title.as_str()).collect();
+        assert_eq!(first.len(), 60);
+        assert!(all.windows(2).all(|w| w[0].start <= w[1].start));
+        assert!(Date::of(all[EVENTS - 1].start) < from.add(340));
     }
     #[test]
     fn signs_with_a_backslash() {
