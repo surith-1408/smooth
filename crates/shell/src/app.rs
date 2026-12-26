@@ -1020,8 +1020,13 @@ impl App {
                     }
                     None => st.cover = None,
                 }
+                let gone = t.is_none();
                 st.track = t;
                 self.dirty |= topic::MEDIA;
+                if gone && self.panel() == Some(&What::Peek(Peek::Media)) {
+                    // Nothing is left to show on it.
+                    self.close(false);
+                }
                 // The title comes before the cover, and between two songs there is a moment without any. A pause is
                 // often a short one too.
                 match self.tune_now() {
