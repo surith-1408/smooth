@@ -163,7 +163,7 @@ pub fn snap(at: (f32, f32), work: Rect) -> Option<Snap> {
     let x = match at.0 {
         x if x < work.x + side => 0,
         x if x >= work.right() - side => 6,
-        _ => return (at.1 < work.y + work.h * 0.03).then_some(Snap::Whole),
+        _ => return (at.1 < work.y + work.h * 0.035).then_some(Snap::Whole),
     };
     let y = match at.1 {
         y if y < work.y + corner => High::Top,

@@ -250,6 +250,13 @@ impl App {
     }
     /// See whether Windows has put the window where it should be, and ask for it again or do it ourselves.
     pub fn snap(&mut self) {
+        self.ask();
+        if self.snapping.is_none() {
+            // Now Windows shows what could go next to it.
+            keys::let_go();
+        }
+    }
+    fn ask(&mut self) {
         let Some(mut s) = self.snapping.take() else { return };
         let (win, to) = (s.win, s.to);
         let Some(zone) = to.zone.filter(|_| wins::exists(win)) else { return };
@@ -264,10 +271,12 @@ impl App {
             return self.later(Tick::Settle, 60);
         }
         let Some(next) = zone.key(at.1) else {
-            if to.exact {
+            if to.exact && !s.sized {
                 // It begins as the nearest one Windows has a key for. Its size may still change, and Windows counts it as arranged.
                 wins::settle(win, &to);
-                wins::front(win);
+                (s.sized, s.still) = (true, 0);
+                self.snapping = Some(s);
+                return self.later(Tick::Settle, 80);
             }
             return self.after(Tick::Windows, 50);
         };

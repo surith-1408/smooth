@@ -243,7 +243,8 @@ pub fn paste() {
         SendInput(&[press(VK_CONTROL, false), press(VK_V, false), press(VK_V, true), press(VK_CONTROL, true)], size_of::<INPUT>() as i32);
     }
 }
-/// Press Win and an arrow for the user: Windows itself then puts the window in front on that side.
+/// Hold Win for the user, and press an arrow with it: Windows itself then puts the window in front on that side. Win stays
+/// down until `let_go`, because Windows offers other windows for the rest of the screen when it comes up.
 pub fn snap(to: Arrow) {
     let k = match to {
         Arrow::Left => VK_LEFT,
@@ -251,13 +252,24 @@ pub fn snap(to: Arrow) {
         Arrow::Up => VK_UP,
         Arrow::Down => VK_DOWN,
     };
+    let all = [press(VK_LWIN, false), press(k, false), press(k, true)];
+    let from = HOLDS.swap(true, Relaxed) as usize;
     unsafe {
-        SendInput(&[press(VK_LWIN, false), press(k, false), press(k, true), press(VK_LWIN, true)], size_of::<INPUT>() as i32);
+        SendInput(&all[from..], size_of::<INPUT>() as i32);
     }
 }
+pub fn let_go() {
+    if HOLDS.swap(false, Relaxed) {
+        unsafe {
+            SendInput(&[press(VK_LWIN, true)], size_of::<INPUT>() as i32);
+        }
+    }
+}
+static HOLDS: AtomicBool = AtomicBool::new(false);
 /// Is something held down that would turn Ctrl+V into something else, or Enter, which would repeat?
 pub fn busy() -> bool {
-    [VK_LWIN, VK_RWIN, VK_SHIFT, VK_CONTROL, VK_MENU, VK_RETURN, VK_V].iter().any(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0)
+    let ours = |k: VIRTUAL_KEY| k == VK_LWIN && HOLDS.load(Relaxed);
+    [VK_LWIN, VK_RWIN, VK_SHIFT, VK_CONTROL, VK_MENU, VK_RETURN, VK_V].iter().any(|k| !ours(*k) && unsafe { GetAsyncKeyState(k.0 as i32) } < 0)
 }
 
 unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
