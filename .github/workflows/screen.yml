@@ -58,22 +58,14 @@ jobs:
           function crop2($n){ $i=New-Object System.Drawing.Bitmap 1500,1080; $q=[System.Drawing.Graphics]::FromImage($i); $q.CopyFromScreen(210,0,0,0,$i.Size); $j=New-Object System.Drawing.Bitmap $i,1125,810; $s=New-Object IO.MemoryStream; $j.Save($s,[System.Drawing.Imaging.ImageFormat]::Png); "IMG $n " + [Convert]::ToBase64String($s.ToArray()) }
           function pos($n){ "AT $n arrows $(find @('Later')) add $(find @('Add to*')) today $(find @('*December 26')) stash $(find @('Show everything'))" }
           function roll($d,$t){ $r=find @('Later'); [M]::SetCursorPos([int]($r.X-200),[int]($r.Y+130))|Out-Null; Start-Sleep -Milliseconds 300; for($k=0;$k -lt $t;$k++){ [M]::mouse_event(0x800,0,0,$d,[UIntPtr]::Zero); Start-Sleep -Milliseconds 150 }; Start-Sleep 1 }
-          press 'Home, *'; press 'Whole month'; pos 'open'; crop2 'c0'
-          foreach($k in 1..4){ roll -120 1; pos "down$k"; crop2 "c$k" }
-          roll -120 6; pos 'end'; crop2 'c5'
-          press 'Earlier'; pos 'other month'; crop2 'c6'; press 'Later'; pos 'back'
-          roll 120 3; pos 'up3'; roll 120 9; pos 'top'; crop2 'c7'
-          $r=find @('Later'); [M]::SetCursorPos([int]($r.X-200),[int]($r.Y+130))|Out-Null; Start-Sleep 1
-          [M]::mouse_event(0x800,0,0,-120,[UIntPtr]::Zero); foreach($k in 1..5){ crop2 "z$k" }
-          roll 120 9
-          press 'Add to today*'; [System.Windows.Forms.SendKeys]::SendWait('late thing 23:30{ENTER}'); Start-Sleep 2; pos 'added'; crop2 'c8'; esc; esc
-          Start-Process target\release\smooth.exe '--quit' -Wait
-          Remove-Item "$env:SMOOTH_HOME\todos.json","$env:SMOOTH_HOME\calendars\*"
-          $p=Start-Process target\release\smooth.exe -PassThru; Start-Sleep 12
-          press 'Deadlines'; crop2 'e1'; esc
-          Start-Process target\release\smooth.exe '--quit' -Wait
-          Add-Content "$env:SMOOTH_HOME\config.toml" "`n[feeds.deadlines]`n`"https://canvas.invalid/feeds/calendars/user_test.ics`" = false"
-          $p=Start-Process target\release\smooth.exe -PassThru; Start-Sleep 12
-          press 'Deadlines'; crop2 'e2'
+          function mid($n){ $r=find @($n); if($r){ $r.X+$r.Width/2 } else { "none" } }
+          press 'Start*'; "AT start panel $(mid 'Search apps*') apps $(mid 'Apps') button $(mid 'Start*')"; crop2 's1'; esc; esc
+          press 'Home, *'; press 'Start*'; "AT start after home panel $(mid 'Search apps*') apps $(mid 'Apps')"; crop2 's2'; esc; esc
+          press 'Home, *'; press 'Outlook*'; press '*December 27'; press 'Outlook meeting'; crop2 'm1'; say 'menu'
+          press 'Add to deadlines'; crop2 'm2'
+          press 'Outlook meeting'; crop2 'm3'; press 'Add to to-dos'; press 'To do*'; crop2 'm4'; esc; esc
+          press 'Deadlines'; crop2 'm5'; say 'deadlines'; esc; esc
+          press 'Home, *'; press '*December 27'; press 'Outlook meeting'; press 'Remove from deadlines'; crop2 'm6'; Start-Sleep 2
+          Get-Content "$env:SMOOTH_HOME\todos.json"
           if(Test-Path "$env:SMOOTH_HOME\crash.txt"){ "CRASH"; Get-Content "$env:SMOOTH_HOME\crash.txt" }
           exit 0
