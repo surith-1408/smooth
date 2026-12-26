@@ -126,8 +126,9 @@ impl Body {
             if fresh {
                 let top = (y * k).round();
                 l.visual.SetOffset(Vector3 { X: 0.0, Y: top, Z: 0.0 })?;
-                if self.limit() > 0.0 {
-                    soft_edges(cx.gfx, l, &self.scroller.cast()?, top, self.area.h * k, self.total * k, 26.0 * k)?;
+                // The view of the second part grows and shrinks.
+                if self.low || self.limit() > 0.0 {
+                    soft_edges(cx.gfx, l, &self.clip.cast()?, &self.scroller.cast()?, top, self.total * k, 26.0 * k)?;
                 }
                 kids.InsertAtBottom(&l.visual)?;
             }
@@ -198,6 +199,10 @@ impl Body {
         glide(&self.scroller, 0.0, -(to * cx.scale).round(), spring)?;
         // Show for a moment where we are.
         self.mark(cx.scale, spring)?;
+        if self.low {
+            // It would come and go between growing and scrolling. The fading edges say that there is more.
+            return Ok(());
+        }
         let a = cx.gfx.compositor.CreateScalarKeyFrameAnimation()?;
         for (t, v) in [(0.1, 1.0), (0.6, 1.0), (1.0, 0.0)] {
             a.InsertKeyFrame(t, v)?;
@@ -368,6 +373,17 @@ impl Page {
         let mut part = if low { self.low.take() } else { self.body.take() };
         match if low { self.out.low } else { self.out.body } {
             Some((area, total)) => {
+                // Only taller or lower: the same part goes on, for a new one would flicker at every step.
+                if let Some(b) = part.as_mut().filter(|b| low && b.total == total && (b.area.x, b.area.y, b.area.w) == (area.x, area.y, area.w)) {
+                    let a = px(area, k);
+                    b.area = area;
+                    b.clip.StopAnimation(h!("Size"))?;
+                    b.clip.SetSize(Vector2 { X: a.w, Y: a.h })?;
+                    if b.scroll > b.limit() {
+                        let to = b.limit();
+                        b.go(cx, w, to, cx.motion.follow().map(|s| Spring::new(s.omega, 1.0)))?;
+                    }
+                }
                 if swap || part.as_ref().is_none_or(|b| b.area != area || b.total != total) {
                     let was = part.take();
                     let mut b = Body::new(cx, &self.root, low, area, total)?;

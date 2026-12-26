@@ -44,6 +44,7 @@ Deadlines, a calmer calendar, and everything that is new in the original Smooth 
 - A day with many events no longer covers the line where you add one. The calendar and the events scroll as one: the panel first grows as
   far as the screen allows, then the calendar makes way for the events. The list above only scrolls with the pointer on it.
 - Start opens above the middle of the apps, no longer off to one side above its button.
+- Swiping over the music no longer ends at a browser tab that plays nothing, with no way back.
 - The calendar stays where it is while you go from day to day and month to month.
 - An event that is in two of your calendars shows once, if everything about it is the same. The room is no longer cut off by a long
   title.
