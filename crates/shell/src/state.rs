@@ -661,6 +661,8 @@ impl State {
             .collect();
         v.extend(self.own.iter().enumerate().filter(|(_, e)| e.start >= a && e.start < b).map(|(i, e)| (e.start, e.start, e.title.clone(), String::new(), Some(i))));
         v.sort_by(|a, b| a.0.cmp(&b.0).then(a.2.cmp(&b.2)));
+        // The same event in two calendars is one event.
+        v.dedup_by(|a, b| a.4.is_none() && b.4.is_none() && (a.0, a.1, &a.2, &a.3) == (b.0, b.1, &b.2, &b.3));
         v
     }
     pub fn unread(&self) -> usize {
@@ -704,5 +706,7 @@ mod tests {
             assert_eq!((v.len(), v[0].0, v[0].1), (1, day.at(0), day.add(1).at(0)));
         }
         assert!(st.agenda(d.add(2)).is_empty());
+        st.events.push(st.events[0].clone());
+        assert_eq!(st.agenda(d).len(), 1, "in two calendars, but one event");
     }
 }
