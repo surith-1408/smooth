@@ -14,6 +14,7 @@ Deadlines, a calmer calendar, and everything that is new in the original Smooth 
 - Assignments from Canvas come in by themselves once its calendar is added. Every calendar has the switch "Use for deadlines"; it starts on
   for Canvas and off for the rest.
 - A deadline can be in the to-do list too, and a to-do can be a deadline. Ticked off in one, it is ticked off in the other.
+- Click an event in the calendar to make it a deadline or a to-do. If the event moves, the deadline moves with it.
 - Dates such as "15 Jan" and "15/01" are understood wherever you add something.
 - Icons of programs in the background can be pinned to the bar. Choose "Pin icons" in quick settings, or go to Settings → Bar → Tray
   icons.
@@ -42,6 +43,7 @@ Deadlines, a calmer calendar, and everything that is new in the original Smooth 
 
 - A day with many events no longer covers the line where you add one. The calendar and the events scroll as one: the panel first grows as
   far as the screen allows, then the calendar makes way for the events. The list above only scrolls with the pointer on it.
+- Start opens above the middle of the apps, no longer off to one side above its button.
 - The calendar stays where it is while you go from day to day and month to month.
 - An event that is in two of your calendars shows once, if everything about it is the same. The room is no longer cut off by a long
   title.

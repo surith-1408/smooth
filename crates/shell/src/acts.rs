@@ -6,6 +6,7 @@ use crate::state::*;
 use crate::surface::{Poke, STEP};
 use crate::views::topic;
 use smooth_core::config::Island;
+use smooth_core::date::Date;
 use smooth_core::deadlines;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
@@ -54,7 +55,7 @@ impl App {
             // It must not take the keyboard from whatever the screenshot is for.
             Act::Open(What::Shot) => self.open_soft(What::Shot, at.monitor, at.from),
             Act::Open(w) => {
-                let from = matches!(w, What::Windows(_) | What::Start).then_some(at.from);
+                let from = matches!(w, What::Windows(_)).then_some(at.from);
                 let on = self.seat(&w, at.slot);
                 self.open_on(w, Some(at.monitor), from, on)
             }
@@ -65,7 +66,7 @@ impl App {
                     self.close(true)
                 } else {
                     let floats = self.st.cfg.bar.floating_panels && panel_owner(&w).is_some();
-                    let from = (floats || matches!(w, What::Start | What::Widget(Island::Apps))).then_some(at.from);
+                    let from = (floats && w != What::Start || w == What::Widget(Island::Apps)).then_some(at.from);
                     self.open_on(w, Some(at.monitor), from, on)
                 }
             }
@@ -218,7 +219,7 @@ impl App {
             // What a calendar says is a deadline stays one.
             Act::TodoDelete(i) => {
                 match self.st.todos.get_mut(i) {
-                    Some(t) if t.from.is_some() => t.listed = false,
+                    Some(t) if deadlines::fed(t) => t.listed = false,
                     Some(_) => drop(self.st.todos.remove(i)),
                     None => {}
                 }
@@ -226,7 +227,7 @@ impl App {
             }
             Act::DueDelete(i) => {
                 match self.st.todos.get_mut(i) {
-                    Some(t) if t.from.is_some() => (t.listed, t.hidden) = (false, true),
+                    Some(t) if deadlines::fed(t) => (t.listed, t.hidden) = (false, true),
                     Some(_) => drop(self.st.todos.remove(i)),
                     None => {}
                 }
@@ -238,14 +239,37 @@ impl App {
                 }
                 self.todos_changed();
             }
+            Act::EventDue(start, title) => {
+                let Some((new, at)) = self.st.as_todo(start, &title) else { return };
+                match at.map(|i| (i, &mut self.st.todos[i])) {
+                    None => self.st.todos.push(Todo { listed: false, ..new }),
+                    Some((_, t)) if t.hidden => t.hidden = false,
+                    Some((_, t)) if t.due.is_none() => t.due = new.due,
+                    Some((_, t)) if deadlines::fed(t) => (t.listed, t.hidden) = (false, true),
+                    Some((_, t)) if t.listed => t.due = None,
+                    Some((i, _)) => drop(self.st.todos.remove(i)),
+                }
+                self.todos_changed();
+            }
+            Act::EventListed(start, title) => {
+                let Some((new, at)) = self.st.as_todo(start, &title) else { return };
+                match at.map(|i| (i, &mut self.st.todos[i])) {
+                    None => self.st.todos.push(Todo { due: None, ..new }),
+                    Some((_, t)) if t.hidden => (t.hidden, t.listed) = (false, true),
+                    Some((i, t)) if t.listed && t.due.is_none() => drop(self.st.todos.remove(i)),
+                    Some((_, t)) => t.listed ^= true,
+                }
+                self.todos_changed();
+            }
             Act::TodoDue(i) => {
                 let today = self.st.today();
-                let Some(t) = self.st.todos.get_mut(i).filter(|t| t.from.is_none()) else { return };
+                let event = self.st.todos.get(i).and_then(|t| self.st.events.iter().find(|e| deadlines::picked(&e.uid) == t.from && Date::of(e.start) == t.day).map(deadlines::due));
+                let Some(t) = self.st.todos.get_mut(i).filter(|t| !deadlines::fed(t)) else { return };
                 if t.due.is_some() {
                     t.due = None;
                     self.todos_changed();
-                } else if t.day > today {
-                    t.due = Some(t.day.at(deadlines::MIDNIGHT));
+                } else if event.is_some() || t.day > today {
+                    t.due = event.or(Some(t.day.at(deadlines::MIDNIGHT)));
                     self.todos_changed();
                 } else {
                     // It has no date yet, so ask for one where it was written.
@@ -723,7 +747,8 @@ impl App {
         let now = self.st.now;
         let was = self.st.todos.len();
         self.st.todos.retain(|t| !deadlines::over(t, now));
-        if deadlines::absorb(&mut self.st.todos, found, whole, now) || self.st.todos.len() != was {
+        let moved = deadlines::follow(&mut self.st.todos, &self.st.events);
+        if deadlines::absorb(&mut self.st.todos, found, whole, now) || moved || self.st.todos.len() != was {
             self.todos_changed();
         }
     }

@@ -117,6 +117,21 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             }
             rows
         }
+        Menu::Event(start, title) => {
+            let Some((_, at)) = st.as_todo(*start, title) else { return vec![] };
+            let on = at.map(|i| &st.todos[i]).filter(|t| !t.hidden);
+            let due = on.is_some_and(|t| t.due.is_some());
+            let listed = on.is_some_and(|t| t.listed);
+            let mut v = vec![
+                i(g::FLAG, if due { tr("Remove from deadlines") } else { tr("Add to deadlines") }, Act::EventDue(*start, title.clone())),
+                i(g::TODO, if listed { tr("Remove from to-dos") } else { tr("Add to to-dos") }, Act::EventListed(*start, title.clone())),
+                i(g::COPY, tr("Copy"), Act::Copy(title.clone())),
+            ];
+            if let Some(k) = st.own.iter().position(|e| e.start == *start && e.title == *title) {
+                v.extend([None, bad(g::DELETE, tr("Delete"), Act::EventDelete(k))]);
+            }
+            v
+        }
         Menu::Stash(id) => {
             let Some(x) = st.stash.items.iter().find(|i| i.id == *id) else { return vec![] };
             let mut v = vec![

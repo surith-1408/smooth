@@ -492,11 +492,6 @@ pub fn level_color(c: &Palette, level: u8) -> Color {
     }
 }
 
-/// Where the Start button is, when the apps are at `r`.
-pub fn start_button(r: Rect) -> Rect {
-    rect(r.x + 5.0, r.y, SLOT, r.h)
-}
-
 fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
     let icon = st.cfg.bar.icon_size;

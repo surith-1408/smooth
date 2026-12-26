@@ -572,7 +572,10 @@ impl Overlay {
         let apps = places.iter().find(|i| i.0 == Island::Apps && st.cfg.bar.magnify).map(|i| i.1);
         let rect_of = |p: &Panel| {
             let s = views::size(st, &sh, cx.ctx, &p.what);
+            // Over the middle of all the apps, wherever they are by now: the bar may just have closed another panel.
+            let start = places.iter().find(|i| i.0 == Island::Apps).map_or(p.from, |i| i.1);
             match &p.what {
+                What::Start => layout::above(st, cx.ctx, start, s, 10.0),
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.

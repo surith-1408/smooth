@@ -80,6 +80,8 @@ pub enum Menu {
     Bar,
     Power,
     Stash(u64),
+    /// An event: when it starts and its title.
+    Event(i64, String),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
 }
@@ -202,6 +204,10 @@ pub enum Act {
     /// Show a deadline among the things to do as well, or no longer.
     TodoListed(usize),
     DueDelete(usize),
+    /// Make an event a deadline, or no longer.
+    EventDue(i64, String),
+    /// Put an event on the list of things to do, or take it off.
+    EventListed(i64, String),
     NoteOpen(u32),
     /// Show a thread of T3 Code.
     Agent(String),
@@ -678,6 +684,16 @@ impl State {
         // The same event in two calendars is one event, but only if everything about it is the same.
         v.dedup_by(|a, b| a.4.is_none() && b.4.is_none() && (a.0, a.1, &a.2, &a.3) == (b.0, b.1, &b.2, &b.3));
         v
+    }
+    /// An event as something to do: what it would be, and where it is if it is on a list already.
+    pub fn as_todo(&self, start: i64, title: &str) -> Option<(Todo, Option<usize>)> {
+        let day = Date::of(start);
+        let (_, end, ..) = self.agenda(day).into_iter().find(|e| e.0 == start && e.2 == title)?;
+        let due = if end - start >= 86400 { day.at(smooth_core::deadlines::MIDNIGHT) } else { start };
+        let uid = self.events.iter().find(|e| e.title == title && smooth_core::deadlines::due(e) == due).map_or("", |e| &e.uid);
+        let new = Todo { due: Some(due), from: smooth_core::deadlines::picked(uid), ..Todo::new(title.into(), day) };
+        let at = self.todos.iter().position(|t| t.text == title && (t.due == new.due || t.due.is_none() && t.from == new.from && t.day == day));
+        Some((new, at))
     }
     /// The things to do, with their places in the list.
     pub fn to_do(&self) -> impl Iterator<Item = (usize, &Todo)> {

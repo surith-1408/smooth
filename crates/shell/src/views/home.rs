@@ -398,7 +398,7 @@ pub fn body(ui: &mut Ui) {
                 r.cut_left(10.0);
                 ui.icon_button(r.cut_right(30.0).center(26.0, 26.0), g::CLOSE, tr("Delete"), Act::TodoDelete(i));
                 let flag = r.cut_right(28.0).center(26.0, 26.0);
-                if t.from.is_some() {
+                if smooth_core::deadlines::fed(t) {
                     ui.p.icon(g::FLAG, flag, 13.0, c.accent);
                 } else {
                     super::widgets::link(ui, flag, g::FLAG, tr("Also a deadline"), t.due.is_some(), Act::TodoDue(i));
@@ -507,6 +507,8 @@ pub fn low(ui: &mut Ui) {
     for (start, end, title, place, own) in &list {
         let mut r = a.cut_top(EVENT).inset(0.0, 2.0);
         ui.p.fill(r, 11.0, c.card);
+        let s = ui.spot(r, title, 11.0, Act::Open(What::Menu(Menu::Event(*start, title.clone()))));
+        s.alt = Act::Open(What::Menu(Menu::Event(*start, title.clone())));
         let all_day = end - start >= 86400 || minutes(*start) == 0 && (own.is_some() || end > start && minutes(*end) == 0);
         let past = if all_day { st.day < today } else { *end.max(start) < st.now };
         ui.p.fill(rect(r.x + 7.0, r.y + 8.0, 3.0, r.h - 16.0), 1.5, if past { c.faint } else { c.accent });
@@ -515,6 +517,9 @@ pub fn low(ui: &mut Ui) {
         ui.text(&when, r.cut_left(62.0), 12.5, 600, c.dim);
         if let Some(k) = own {
             ui.icon_button(r.cut_right(32.0).center(26.0, 26.0), g::CLOSE, tr("Delete"), Act::EventDelete(*k));
+        }
+        if st.as_todo(*start, title).and_then(|x| x.1).is_some_and(|i| st.todos[i].due.is_some() && !st.todos[i].hidden) {
+            ui.p.icon(g::FLAG, r.cut_right(24.0), 12.0, c.accent);
         }
         r.cut_right(8.0);
         // Two events can differ only in the room, so the title gives way to it.
