@@ -75,19 +75,27 @@ jobs:
           Start-Process powershell.exe -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-Command',"[void][Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager,Windows.Media,ContentType=WindowsRuntime]; Add-Type -AssemblyName System.Runtime.WindowsRuntime; `$o=[Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync(); `$f=([System.WindowsRuntimeSystemExtensions].GetMethods() | ? { `$_.Name -eq 'AsTask' -and `$_.GetParameters().Count -eq 1 -and `$_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation``1' })[0].MakeGenericMethod([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]); `$t=`$f.Invoke(`$null,@(`$o)); `$t.Wait(); 'SESSIONS '+@(`$t.Result.GetSessions()).Count" -RedirectStandardOutput "$env:TEMP\n.txt"; Get-Content "$env:TEMP\n.txt"
           $p=Start-Process target\release\smooth.exe -PassThru; Start-Sleep 14
           function crop2($n){ $i=New-Object System.Drawing.Bitmap 1500,1080; $q=[System.Drawing.Graphics]::FromImage($i); $q.CopyFromScreen(210,0,0,0,$i.Size); $j=New-Object System.Drawing.Bitmap $i,1125,810; $s=New-Object IO.MemoryStream; $j.Save($s,[System.Drawing.Imaging.ImageFormat]::Png); "IMG $n " + [Convert]::ToBase64String($s.ToArray()) }
-          $k='HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\FlyoutMenuSettings'
-          New-Item $k -Force | Out-Null
-          "AT hibernation $(powercfg /h on 2>&1)"; powercfg /a
-          function menu($n,$sleep,$hib,$lock){ Set-ItemProperty $k ShowSleepOption $sleep -Type DWord; Set-ItemProperty $k ShowHibernateOption $hib -Type DWord; Set-ItemProperty $k ShowLockOption $lock -Type DWord
-            press 'Start*'; press 'Power'; Start-Sleep 1; "AT $n sleep=$sleep hibernate=$hib lock=$lock"; names | Select-String '^NAME (Lock|Sleep|Hibernate|Shut down|Restart|Sign out) '; crop2 $n; esc; esc; esc }
-          menu 'w1' 1 1 1
-          menu 'w2' 0 0 0
-          menu 'w3' 1 0 1
-          function vol($n,$d){ $r=find @('First song*','Home'); [M]::SetCursorPos([int]($r.X+$r.Width/2),[int]($r.Y+$r.Height/2))|Out-Null; Start-Sleep -Milliseconds 400; foreach($q in 1..6){ [M]::mouse_event(0x800,0,0,$d,[UIntPtr]::Zero); Start-Sleep -Milliseconds 60 }; Start-Sleep -Milliseconds 500; crop2 $n; Start-Sleep 2 }
-          vol 'v1' 120; vol 'v2' -120
-          press 'Home, *'; press 'First song*'; press 'Smooth settings'; press 'Bar'; crop2 'v3'
-          press 'Reverse volume scrolling'; crop2 'v4'; esc; esc; Start-Sleep 1
+          function keys($v){ foreach($x in $v){ [K]::keybd_event($x,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 60 }; $w=@($v); [array]::Reverse($w); foreach($x in $w){ [K]::keybd_event($x,0,2,[UIntPtr]::Zero); Start-Sleep -Milliseconds 60 }; Start-Sleep -Milliseconds 1300 }
+          function over($n){ $r=find @($n); if($r){ [M]::SetCursorPos([int]($r.X+$r.Width/2),[int]($r.Y+$r.Height/2))|Out-Null; [M]::mouse_event(1,1,0,0,[UIntPtr]::Zero); Start-Sleep 2 } else { "MISSING $n" } }
+          function away(){ [M]::SetCursorPos(960,300)|Out-Null; [M]::mouse_event(1,1,0,0,[UIntPtr]::Zero); Start-Sleep 1 }
+          function area($n){ "WORK $n " + [System.Windows.Forms.Screen]::AllScreens[0].WorkingArea; Add-Type 'using System;using System.Runtime.InteropServices;public class A{[StructLayout(LayoutKind.Sequential)]public struct R{public int l,t,r,b;}[DllImport("user32.dll")]public static extern bool SystemParametersInfo(int a,int b,ref R c,int d);public static string Get(){R r=new R();SystemParametersInfo(0x30,0,ref r,0);return r.l+","+r.t+","+r.r+","+r.b;}}' -ErrorAction SilentlyContinue; "AREA $n " + [A]::Get() }
+          away; say 'bar'; shot 'a0'; area 'start'; cost 'idle with music' $p
+          over 'First song*'; crop2 'a1'; over 'Deadlines*'; crop2 'a2'; away
+          press 'Home, *'; say 'home'; crop2 'a3'; wheel 'Smooth settings' -120 8; crop2 'a4'
+          press 'Smooth settings'; press 'Bar'; crop2 'a5'
+          press 'Reverse volume scrolling'; crop2 'a6'; say 'settings bar'
+          press 'AI limits'; crop2 'a7'; press 'General'; crop2 'a8'
+          esc; esc; esc; away
           Get-Content "$env:SMOOTH_HOME\config.toml" | Select-String volume
-          vol 'v5' 120; vol 'v6' -120
+          function vol($n,$d){ over 'First song*'; foreach($q in 1..6){ [M]::mouse_event(0x800,0,0,$d,[UIntPtr]::Zero); Start-Sleep -Milliseconds 60 }; Start-Sleep -Milliseconds 400; shot $n; Start-Sleep 2 }
+          vol 'b1' 120; vol 'b2' -120; away
+          press 'Deadlines*'; say 'deadlines'; crop2 'b3'
+          $r=find @('First song*'); if($r){ [M]::SetCursorPos([int]($r.X+$r.Width/2),[int]($r.Y+$r.Height/2))|Out-Null; Start-Sleep -Milliseconds 300; [M]::mouse_event(8,0,0,0,[UIntPtr]::Zero); [M]::mouse_event(16,0,0,0,[UIntPtr]::Zero); Start-Sleep 2; crop2 'b4' }; esc; esc; away
+          press 'Start*'; crop2 'b5'; press 'Power'; say 'power'; crop2 'b6'; esc; esc; esc
+          $n1=Start-Process notepad -PassThru; Start-Sleep 5; Start-Process cmd; Start-Sleep 4; Start-Process msinfo32; Start-Sleep 5
+          [K]::keybd_event(0x12,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 100; [K]::keybd_event(9,0,0,[UIntPtr]::Zero); [K]::keybd_event(9,0,2,[UIntPtr]::Zero); Start-Sleep 2; say 'switcher'; all 'b7'; [K]::keybd_event(0x12,0,2,[UIntPtr]::Zero); Start-Sleep 2; all 'b8'
+          area 'before explorer'; Stop-Process -Name explorer -Force; Start-Sleep 15; area 'after explorer'; all 'b9'
+          Stop-Process -Id $a.Id,$b.Id -Force; Start-Sleep 4; away; shot 'c1'; cost 'idle, no music' $p
+          "RUNNING $(-not $p.HasExited)"
           if(Test-Path "$env:SMOOTH_HOME\crash.txt"){ "CRASH"; Get-Content "$env:SMOOTH_HOME\crash.txt" }
           exit 0
