@@ -959,6 +959,11 @@ impl Overlay {
     pub fn island(&self, i: Island) -> Option<Rect> {
         self.bar.iter().find(|b| b.0 == i).map(|b| b.1.rect)
     }
+    /// Where an island goes once no panel is open on the bar.
+    pub fn resting_island(&self, st: &State, i: Island) -> Option<Rect> {
+        let mut ctx = self.ctx;
+        layout::islands(st, &self.gfx.shared, &mut ctx, None).into_iter().find(|(k, _)| *k == i).map(|(_, r)| r)
+    }
 
     /// The pointer is over the apps, at `x` in units of the interface, or no longer there.
     pub fn magnify(&self, x: Option<f32>, motion: Motion) {

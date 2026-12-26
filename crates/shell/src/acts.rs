@@ -53,11 +53,18 @@ impl App {
         match a {
             Act::None | Act::Slide(_) => {}
             Act::Open(What::Menu(m)) => {
+                let mut x = at.x;
                 // A menu of the bar has nothing to do with the panel that is open next to it.
-                if matches!(at.slot, Slot::Bar(i) if self.shown.panel.as_ref().is_some_and(|p| p.island(&self.st) != Some(i))) {
-                    self.close(false);
+                if let Slot::Bar(i) = at.slot {
+                    if self.shown.panel.as_ref().is_some_and(|p| p.island(&self.st) != Some(i)) {
+                        let old = self.screen(at.monitor).and_then(|s| s.island(i));
+                        self.close(false);
+                        if let Some((old, new)) = old.zip(self.screen(at.monitor).and_then(|s| s.resting_island(&self.st, i))) {
+                            x = crate::layout::follow_island(x, old, new);
+                        }
+                    }
                 }
-                self.open_menu(What::Menu(m), at.monitor, at.x, at.y)
+                self.open_menu(What::Menu(m), at.monitor, x, at.y)
             }
             // It must not take the keyboard from whatever the screenshot is for.
             Act::Open(What::Shot) => self.open_soft(What::Shot, at.monitor, at.from),

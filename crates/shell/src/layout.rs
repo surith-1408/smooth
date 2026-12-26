@@ -103,6 +103,10 @@ pub fn at(st: &State, ctx: Ctx, x: f32, y: f32, s: (f32, f32)) -> Rect {
     let top = if y + s.1 > ctx.h - MARGIN { y - s.1 } else { y };
     rect(x.clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN)), top.clamp(MARGIN, (ctx.h - s.1 - MARGIN).max(MARGIN)), s.0, s.1)
 }
+/// Follow an island that slides back once a neighbouring panel closes.
+pub fn follow_island(x: f32, old: Rect, new: Rect) -> f32 {
+    new.x + (x - old.x).clamp(0.0, new.w)
+}
 pub fn middle(ctx: Ctx, s: (f32, f32)) -> Rect {
     rect(((ctx.w - s.0) / 2.0).round(), ((ctx.h - s.1) / 2.0 - 12.0).max(MARGIN).round(), s.0, s.1)
 }
@@ -247,6 +251,22 @@ mod tests {
             assert!(r.x >= MARGIN && r.right() <= ctx.w - MARGIN && r.y >= MARGIN && r.bottom() < 720.0);
             let r = at(&st, ctx, x, 767.0, (200.0, 300.0));
             assert!(r.x >= MARGIN && r.right() <= ctx.w - MARGIN && r.bottom() <= ctx.h);
+        }
+    }
+    #[test]
+    fn menu_follows_an_island_when_a_panel_closes() {
+        let sh = shared();
+        for order in [vec![Island::Status, Island::Pill, Island::Apps], vec![Island::Apps, Island::Pill, Island::Status]] {
+            let (mut ctx, mut st) = screen(2560.0, 1440.0);
+            st.cfg.bar.order = order;
+            let open = islands(&st, &sh, &mut ctx, Some((Island::Pill, (640.0, 615.0))));
+            let rest = islands(&st, &sh, &mut ctx, None);
+            let old = open.iter().find(|(i, _)| *i == Island::Apps).unwrap().1;
+            let new = rest.iter().find(|(i, _)| *i == Island::Apps).unwrap().1;
+            assert_ne!(old.x, new.x);
+            let click = old.x + 24.0;
+            assert_eq!(follow_island(click, old, new), new.x + 24.0);
+            assert_eq!(follow_island(new.x + 24.0, new, new), new.x + 24.0);
         }
     }
 }
