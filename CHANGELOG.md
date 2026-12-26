@@ -24,8 +24,14 @@ Everything that is new in the original Smooth 0.6.0, and fixes for what people r
 - Your own events count down in the pill, not only those from calendar links.
 - The list of Wi-Fi networks has a button to look again.
 - Every download comes with a checksum and a proof that it was built from the public code.
+- The keys for the brightness show it in the pill, like those for the volume.
 
 ### Better
+
+- While the screen is off or locked, Smooth looks for changes only twice a minute, and a program that counts in its title no longer
+  keeps it busy.
+- Files are written in the background, so a slow disk no longer holds up the bar.
+- The islands can be dragged along the bar while the settings for them are open.
 
 - The settings stay open next to other windows, so you can look something up while you change them.
 - Login codes from notifications are not written to the disk, unless you keep one. Those that older versions kept there are removed.
@@ -63,6 +69,19 @@ Everything that is new in the original Smooth 0.6.0, and fixes for what people r
 - A copy of more than 500 files is kept whole.
 - "Run as administrator" keeps what a shortcut hands to its program.
 - Steam games are in Start once, not twice.
+- A calendar that only half arrived no longer replaces the whole one, so its events and deadlines stay. Very long calendars are read to
+  their end.
+- A calendar with very many events keeps the next days, not some far away.
+- The space reserved for the bar comes back when Windows forgets it, so maximised windows no longer slide under the bar.
+- A panel or the bar no longer stays empty after the graphics card was busy for a moment.
+- Clearing all notifications clears them in Windows too.
+- Clicks reach icons in the background that did not answer before.
+- Smooth joins Wi-Fi networks whose names have letters outside English.
+- The menu of a right click stays where you clicked when another panel closes.
+- The network speed no longer jumps up for a moment when the connection comes back.
+
+These last fixes were proposed for the original and are here already. Thank you njarrar, eylyilmaz, electr0, spartaque12, kutsaltotem,
+sweatshopking, Mihai Constantinescu and Yash Rawalkar!
 
 More than fifty people made this version. For the languages, thank you AlexBrin, ltwpzhg3794-cmyk, NikolaJyun, giorno3247, nazunamoe,
 networkchannel, pavelsiller, ardakrt, aquirozdev, DeadforKen, miguepaintball, VitorAf0nso, luh3o, recn1, 23xjzjdfqif123175,

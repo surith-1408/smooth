@@ -294,9 +294,9 @@ pub fn decimal_comma() -> bool {
 pub fn tr(en: &'static str) -> &'static str {
     current().texts().one.get(en).copied().unwrap_or(en)
 }
-/// Whether every language other than English has this text.
+/// Whether this text is translated at all. The Polish file has every text; what another one lacks is shown in English.
 pub fn known(en: &str) -> bool {
-    LOCALES.iter().skip(1).all(|l| l.texts().one.contains_key(en))
+    LOCALES.iter().any(|l| l.texts().one.contains_key(en))
 }
 
 /// What to understand: English, the language in use, and those the user has a keyboard for.
