@@ -148,7 +148,6 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                     looks.again();
                 }
                 Ok(Cmd::Clear) => {
-                    let _ = l.ClearNotifications();
                     (cleared, forced) = (true, true);
                     looks.again();
                 }
@@ -169,6 +168,10 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                 continue;
             };
             let ids: Vec<u32> = (&list).into_iter().filter_map(|n| n.Id().ok()).collect();
+            if cleared {
+                // `ClearNotifications` finds nothing unless the program was installed as a package.
+                ids.iter().for_each(|id| drop(l.RemoveNotification(*id)));
+            }
             still_gone(&mut gone, &ids, cleared);
             cleared = false;
             if !forced && seen.is_some() && ids.len() == looked.len() && ids.iter().all(|i| looked.contains(i)) {
