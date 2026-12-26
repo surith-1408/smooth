@@ -720,7 +720,7 @@ impl App {
             let steps = self.turned / 60;
             if steps != 0 {
                 self.turned -= steps * 60;
-                self.volume(steps);
+                self.volume(if self.st.cfg.general.volume_reversed { -steps } else { steps });
             }
             return;
         }

@@ -302,13 +302,50 @@ pub fn user_name() -> String {
 }
 
 pub mod session {
-    //! Lock, sleep, sign out, restart, shut down.
+    //! Lock, sleep, hibernate, sign out, restart, shut down.
+    use super::reg_u32;
     use windows::core::*;
     use windows::Win32::Foundation::*;
     use windows::Win32::Security::*;
     use windows::Win32::System::Power::*;
+    use windows::Win32::System::Registry::HKEY_LOCAL_MACHINE;
     use windows::Win32::System::Shutdown::*;
     use windows::Win32::System::Threading::*;
+
+    /// What the power menu of Windows has besides shutting down and restarting.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct Offer {
+        pub lock: bool,
+        pub sleep: bool,
+        pub hibernate: bool,
+    }
+    impl Default for Offer {
+        fn default() -> Self {
+            Self { lock: true, sleep: true, hibernate: false }
+        }
+    }
+    /// As chosen in the control panel under "Choose what the power buttons do". A rule of an organisation comes first,
+    /// and nothing is offered that the machine cannot do.
+    pub fn offer() -> Offer {
+        let mut can = SYSTEM_POWER_CAPABILITIES::default();
+        let known = unsafe { GetPwrCapabilities(&mut can) };
+        let chosen = |name: &str| {
+            let of = |path: &str| reg_u32(HKEY_LOCAL_MACHINE, path, name);
+            of(r"SOFTWARE\Policies\Microsoft\Windows\Explorer").or_else(|| of(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\FlyoutMenuSettings"))
+        };
+        let shown = |name: &str, usual: bool| chosen(name).map_or(usual, |v| v != 0);
+        let usual = Offer::default();
+        Offer {
+            lock: shown("ShowLockOption", usual.lock),
+            sleep: shown("ShowSleepOption", usual.sleep) && (!known || can.SystemS1 || can.SystemS2 || can.SystemS3 || can.AoAc),
+            hibernate: shown("ShowHibernateOption", usual.hibernate) && known && can.SystemS4 && can.HiberFilePresent,
+        }
+    }
+    /// Whether shutting down keeps the core of Windows in a file, so that it starts faster.
+    fn fast_startup() -> bool {
+        let of = |path: &str| reg_u32(HKEY_LOCAL_MACHINE, path, "HiberbootEnabled");
+        of(r"SOFTWARE\Policies\Microsoft\Windows\System").or_else(|| of(r"SYSTEM\CurrentControlSet\Control\Session Manager\Power")).is_none_or(|v| v != 0)
+    }
 
     pub fn lock() {
         unsafe {
@@ -336,6 +373,10 @@ pub mod session {
         let _ = allow();
         std::thread::spawn(|| unsafe { SetSuspendState(false, false, false) });
     }
+    pub fn hibernate() {
+        let _ = allow();
+        std::thread::spawn(|| unsafe { SetSuspendState(true, false, false) });
+    }
     pub fn restart() {
         let _ = allow();
         unsafe {
@@ -344,8 +385,10 @@ pub mod session {
     }
     pub fn shut_down() {
         let _ = allow();
+        // Without fast startup everything ends, as it does from the menu of Windows.
+        let how = if fast_startup() { EWX_POWEROFF | EWX_HYBRID_SHUTDOWN } else { EWX_POWEROFF };
         unsafe {
-            let _ = ExitWindowsEx(EWX_POWEROFF | EWX_HYBRID_SHUTDOWN, SHTDN_REASON_FLAG_PLANNED);
+            let _ = ExitWindowsEx(how, SHTDN_REASON_FLAG_PLANNED);
         }
     }
 }

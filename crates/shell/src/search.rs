@@ -121,11 +121,12 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             v.push(app_hit(st, &a.id, s + known));
         }
     }
-    let commands: [(&'static str, char, Act); 14] = [
+    let commands: [(&'static str, char, Act); 15] = [
         ("Windows settings", g::SETTINGS, Act::Url("ms-settings:".into())),
         ("Smooth settings", g::BRUSH, Act::Open(What::Settings(Page::General))),
         ("Lock", g::LOCK, Act::Session(Session::Lock)),
         ("Sleep", g::MOON, Act::Session(Session::Sleep)),
+        ("Hibernate", g::CLOCK, Act::Session(Session::Hibernate)),
         ("Restart", g::RESTART, Act::Session(Session::Restart)),
         ("Shut down", g::POWER, Act::Session(Session::ShutDown)),
         ("Sign out", g::SIGN_OUT, Act::Session(Session::SignOut)),
@@ -138,6 +139,9 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         ("Weather", g::SUN, Act::Open(What::Weather)),
     ];
     for (name, glyph, act) in commands {
+        if matches!(act, Act::Session(Session::Hibernate)) && !st.offer.hibernate || matches!(act, Act::Session(Session::Sleep)) && !st.offer.sleep {
+            continue;
+        }
         if name == "Weather" && st.weather.is_none() {
             continue;
         }
@@ -198,8 +202,12 @@ mod tests {
         assert_eq!(first("yt lofi beats"), "YouTube: lofi beats");
         assert_eq!(first("rust-lang.org"), "rust-lang.org");
         assert_eq!(first("shut"), "Shut down");
+        assert_ne!(first("hibernate"), "Hibernate", "this machine does not");
         assert_eq!(first("how tall is the eiffel tower"), "how tall is the eiffel tower");
         assert!(results(&st, "  ").is_empty());
+        let mut st = state();
+        st.offer.hibernate = true;
+        assert_eq!(results(&st, "hiber")[0].title, "Hibernate");
     }
     #[test]
     fn pinning_from_the_results_can_be_taken_back() {

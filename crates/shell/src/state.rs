@@ -148,6 +148,7 @@ pub enum Slide {
 pub enum Session {
     Lock,
     Sleep,
+    Hibernate,
     SignOut,
     Restart,
     ShutDown,
@@ -394,6 +395,8 @@ pub struct State {
     pub mixer: bool,
     pub net: os::net::Net,
     pub battery: Option<os::power::Battery>,
+    /// What the power menu has.
+    pub offer: os::util::session::Offer,
     pub screens: Vec<os::power::Screen>,
     pub mode: Option<os::power::Mode>,
     pub plans: Vec<os::power::Plan>,
@@ -492,6 +495,7 @@ impl State {
             mixer: false,
             net: Default::default(),
             battery: None,
+            offer: Default::default(),
             screens: vec![],
             mode: None,
             plans: vec![],
