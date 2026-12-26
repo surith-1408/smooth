@@ -42,7 +42,7 @@ jobs:
           function esc(){ [K]::keybd_event(0x1B,0,0,[UIntPtr]::Zero); [K]::keybd_event(0x1B,0,2,[UIntPtr]::Zero); Start-Sleep 1 }
           Add-Type 'using System;using System.Runtime.InteropServices;public class K{[DllImport("user32.dll")]public static extern void keybd_event(byte v,byte s,uint f,UIntPtr e);}'
           $env:SMOOTH_HOME="$env:TEMP\h"; mkdir $env:SMOOTH_HOME -Force | Out-Null
-          function crop($n){ $i=New-Object System.Drawing.Bitmap 760,1080; $q=[System.Drawing.Graphics]::FromImage($i); $q.CopyFromScreen(580,0,0,0,$i.Size); $s=New-Object IO.MemoryStream; $i.Save($s,[System.Drawing.Imaging.ImageFormat]::Png); "IMG $n " + [Convert]::ToBase64String($s.ToArray()) }
+          function crop($n){ $i=New-Object System.Drawing.Bitmap 760,1080; $q=[System.Drawing.Graphics]::FromImage($i); $q.CopyFromScreen(300,0,0,0,$i.Size); $s=New-Object IO.MemoryStream; $i.Save($s,[System.Drawing.Imaging.ImageFormat]::Png); "IMG $n " + [Convert]::ToBase64String($s.ToArray()) }
           function wheel($n,$d,$t){ $r=find @($n); if($r){ [M]::SetCursorPos([int]($r.X+$r.Width/2),[int]($r.Y-60))|Out-Null; Start-Sleep -Milliseconds 300; for($k=0;$k -lt $t;$k++){ [M]::mouse_event(0x800,0,0,$d,[UIntPtr]::Zero); Start-Sleep -Milliseconds 150 }; Start-Sleep 1 } else { "MISSING $n" } }
           $t=[int64](([DateTime]::Today-[DateTime]'1970-01-01').TotalSeconds)+46800
           $ev=0,1 | ForEach-Object { $off=$_*31*86400; 1..(8-6*$_) } | ForEach-Object { "{`"title`":`"Training unit $_ with a rather long name to fill the line`",`"start`":$($t+60*$_)}" }
@@ -52,8 +52,15 @@ jobs:
           $p=Start-Process target\release\smooth.exe -PassThru; Start-Sleep 9
           press 'Home, *'; crop 'd0'
           press 'Whole month'; crop 'd1'
-          wheel 'Add to today*' -120 3; crop 'd2'
-          wheel 'Add to today*' -120 9; crop 'd3'
+          function at($n){ "AT $n arrows $(find @('Later')) add $(find @('Add to*'))" }
+          at 'open'
+          foreach($k in 1..5){ wheel 'Add to today*' -120 1; at "down$k"; crop "g$k" }
+          press '*25*'; at 'other-day'; crop 'h1'; press 'Today'; at 'today'
+          foreach($k in 1..5){ wheel 'Add to today*' 120 1; at "up$k" }
+          $r=find @('Add to today*'); [M]::SetCursorPos([int]($r.X+200),[int]($r.Y-60))|Out-Null; Start-Sleep 1
+          [M]::mouse_event(0x800,0,0,-120,[UIntPtr]::Zero)
+          foreach($k in 1..6){ crop "z$k" }
+          wheel 'Add to today*' 120 3
           "AT start $(find @('Later')) $(find @('Add to*'))"
           foreach($k in 1..5){ press 'Later'; "AT later$k $(find @('Later')) $(find @('Add to*'))"; if($k -eq 1){ crop 'm1' } }
           crop 'm5'; press 'Today'; "AT today $(find @('Later')) $(find @('Add to*'))"
