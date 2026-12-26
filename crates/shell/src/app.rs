@@ -10,6 +10,7 @@ use crate::views::topic;
 use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
+use smooth_core::bubble::{Bubble, Level};
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, Behind, Config, DiskShows, Edge, Glass, Hide, Island, Mix, MotionSpeed, MotionStyle, Seat, Show, Theme};
 use smooth_core::config::{MUSIC, WINDOWS};
@@ -272,7 +273,7 @@ pub struct App {
     pub flight: Option<crate::clips::Flight>,
     pub shots: smooth_core::stash::ShotOffers,
     /// What Windows shows the volume in, and whether the pill does it instead.
-    bubble: (isize, smooth_core::bubble::Bubble),
+    bubble: (isize, Bubble),
     /// The last version of a screenshot that is being drawn on.
     pub sketch: Option<u64>,
     /// What is being dragged into another program.
@@ -591,7 +592,7 @@ impl App {
         }
         // When does what the pill shows run out?
         let now = Instant::now();
-        let ends = [self.st.volume_until, self.st.toast.as_ref().map(|t| t.until), self.st.code.as_ref().map(|c| c.until), self.st.shot.map(|s| s.until)];
+        let ends = [self.st.level.map(|l| l.1), self.st.toast.as_ref().map(|t| t.until), self.st.code.as_ref().map(|c| c.until), self.st.shot.map(|s| s.until)];
         if let Some(t) = ends.into_iter().flatten().filter(|t| *t > now).min() {
             self.cancel(Tick::Pill);
             self.at(Tick::Pill, t);
@@ -930,6 +931,15 @@ impl App {
                 self.after(Tick::Display, 400);
             }
             Ev::Display => self.after(Tick::Display, 400),
+            Ev::Light(v) => {
+                self.st.light = v;
+                if !matches!(&self.grab, crate::input::Grab::Slide(Slide::Brightness(_), ..)) {
+                    let _ = self.to.light.send(power::Cmd::Refresh);
+                }
+                if let Some(what) = self.bubble.1.changed(Level::Brightness, Instant::now()) {
+                    self.instead_of_bubble(what);
+                }
+            }
             Ev::Resumed => {
                 self.after(Tick::Display, 800);
                 self.after(Tick::Minute, 0);
@@ -1133,8 +1143,8 @@ impl App {
                     let turned = st.sound.device == s.device && (st.sound.volume, st.sound.muted) != (s.volume, s.muted);
                     st.sound = s;
                     self.dirty |= topic::SOUND;
-                    if turned && self.bubble.1.volume(Instant::now()) {
-                        self.instead_of_bubble();
+                    if let Some(what) = turned.then(|| self.bubble.1.changed(Level::Volume, Instant::now())).flatten() {
+                        self.instead_of_bubble(what);
                     }
                 }
             }
@@ -1172,8 +1182,8 @@ impl App {
             Msg::Windows(wins::Change::Moved) => self.after(Tick::Look, 60),
             Msg::Windows(wins::Change::Bubble(h)) => {
                 self.bubble.0 = h;
-                if self.bubble.1.window(Instant::now()) {
-                    self.instead_of_bubble();
+                if let Some(what) = self.bubble.1.window(Instant::now()) {
+                    self.instead_of_bubble(what);
                 }
             }
             Msg::Windows(wins::Change::Taskbar) => {
@@ -1567,12 +1577,12 @@ impl App {
         self.look_around();
     }
 
-    /// Something other than the keys has changed the volume, and Windows is about to say so.
-    fn instead_of_bubble(&mut self) {
+    /// Something other than our keys has changed the volume or the brightness, and Windows is about to say so.
+    fn instead_of_bubble(&mut self, what: Level) {
         // Whoever leaves the volume keys to Windows wants its bubble, and in a game nothing of ours is in the way.
         if keys::VOLUME.load(Relaxed) && !self.game {
             wins::hide_bubble(self.bubble.0);
-            self.volume_shown();
+            self.level_shown(what);
         }
     }
     fn take_keys(&self) {
@@ -1806,14 +1816,14 @@ impl App {
             }
         }
     }
-    /// Has the pill something to say that is worth coming out for? Over a video only the volume is.
+    /// Has the pill something to say that is worth coming out for? Over a video only the volume and the brightness are.
     fn news(&self, full: bool) -> bool {
         let (st, now) = (&self.st, Instant::now());
         let secs = Duration::from_secs(st.cfg.alerts.seconds as u64);
         // A code is offered for longer than anyone wants the pill in the way.
         let code = st.code.as_ref().is_some_and(|c| c.until > now && (c.copied || c.until - now + secs > CODE));
         let shot = st.shot.is_some_and(|s| s.until > now);
-        st.volume_until.is_some_and(|t| t > now) || !full && (shot || st.toast.as_ref().is_some_and(|t| t.until > now) || code)
+        st.level.is_some_and(|l| l.1 > now) || !full && (shot || st.toast.as_ref().is_some_and(|t| t.until > now) || code)
     }
     /// Where the pointer is on the desktop. Automatic checks only pretend to have one.
     pub fn pointer(&self) -> (i32, i32) {

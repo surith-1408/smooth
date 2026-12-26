@@ -4,6 +4,7 @@ use crate::ui::*;
 use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
+use smooth_core::bubble::Level;
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Ai, Count, Detail, DiskShows, Island};
 use smooth_core::date::{countdown, minutes, Date};
@@ -746,10 +747,13 @@ fn pill(f: &mut Flow, st: &State) {
             f.icon(if k.copied { g::CHECK } else { g::COPY }, 14.0, if k.copied { c.good } else { c.dim });
             f.gap(18.0);
         }
-        Pill::Volume => {
-            let v = if st.sound.muted { 0.0 } else { st.sound.volume };
+        Pill::Level(what) => {
+            let (icon, v) = match what {
+                Level::Volume => (volume_glyph(st), if st.sound.muted { 0.0 } else { st.sound.volume }),
+                Level::Brightness => (g::SUN, st.light),
+            };
             f.gap(16.0);
-            f.icon(volume_glyph(st), 16.0, c.text);
+            f.icon(icon, 16.0, c.text);
             f.gap(12.0);
             f.add(130.0, |ui, r| {
                 let b = rect(r.x, r.cy() - 3.0, r.w, 6.0);
