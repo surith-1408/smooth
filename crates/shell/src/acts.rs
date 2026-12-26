@@ -256,6 +256,7 @@ impl App {
 
             Act::Day(d) => {
                 self.st.day = d;
+                self.st.agenda_from = 0;
                 self.dirty |= topic::VIEW;
             }
             Act::Month => {
@@ -568,6 +569,11 @@ impl App {
                         self.events_changed();
                         if f == Field::Todo {
                             self.st.day = day;
+                        }
+                        // On a busy day the new one may be out of sight.
+                        let own = self.st.own.len() - 1;
+                        if day == self.st.day {
+                            self.st.agenda_from = self.st.agenda(day).iter().position(|e| e.4 == Some(own)).unwrap_or(0);
                         }
                     }
                 }

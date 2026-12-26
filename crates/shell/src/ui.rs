@@ -160,6 +160,8 @@ pub struct Out {
     pub spots: Vec<Spot>,
     /// Where the scrolled part goes and how tall it is.
     pub body: Option<(Rect, f32)>,
+    /// A short list in the still part that the wheel moves by whole rows, and how many rows are out of sight.
+    pub rolls: Option<(Rect, usize)>,
     pub caret: Option<Rect>,
     /// The selection frame; it glides between places.
     pub ring: Option<(Rect, f32)>,

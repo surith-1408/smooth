@@ -724,6 +724,21 @@ impl App {
             }
             return;
         }
+        let rolls = self.screens[n].surface(slot).and_then(|s| {
+            let (px, py) = s.local(x, y)?;
+            s.page.out.rolls.filter(|(r, _)| r.contains(px, py))
+        });
+        if let Some((_, hidden)) = rolls {
+            self.turned += delta;
+            let steps = self.turned / 120;
+            self.turned -= steps * 120;
+            let from = (self.st.agenda_from.min(hidden) as i32 - steps).clamp(0, hidden as i32) as usize;
+            if from != self.st.agenda_from {
+                self.st.agenda_from = from;
+                self.dirty |= topic::VIEW;
+            }
+            return;
+        }
         let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
             let what = s.what.clone();
             s.page.scroll(cx, &what, -delta as f32 / 120.0 * NOTCH)

@@ -422,6 +422,8 @@ pub struct State {
     pub tab: Tab,
     pub day: Date,
     pub month: bool,
+    /// How many events of the day are scrolled past.
+    pub agenda_from: usize,
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
     pub results: Vec<Hit>,
@@ -507,6 +509,7 @@ impl State {
             tab: Tab::Stash,
             day: Date::of(now),
             month: false,
+            agenda_from: 0,
             drafts: Default::default(),
             field: None,
             results: vec![],
