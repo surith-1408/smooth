@@ -49,10 +49,12 @@ pub struct Snapping {
     pub asked: Standing,
     /// How many more looks it has to start moving.
     pub waits: u8,
+    /// It has got its exact size.
+    pub sized: bool,
 }
 impl Snapping {
     pub fn new(win: isize, to: wins::Landing) -> Snapping {
-        Snapping { win, to, tries: 0, since: Instant::now(), at: (None, None), still: 0, asked: (None, None), waits: 0 }
+        Snapping { win, to, tries: 0, since: Instant::now(), at: (None, None), still: 0, asked: (None, None), waits: 0, sized: false }
     }
 }
 
@@ -2279,6 +2281,7 @@ impl App {
         self.screen_time();
         self.save();
         audio::stop_listening();
+        keys::let_go();
         keys::stop();
         tray::stop();
         self.screens.clear();

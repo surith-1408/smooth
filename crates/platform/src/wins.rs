@@ -263,7 +263,7 @@ pub fn landing(h: isize, x: i32, y: i32, chosen: Option<Zone>) -> Option<Landing
             Some(Snap::Zone(z)) => Some(z),
             _ => None,
         };
-        if zone.is_none() && maximized && !hidden && was == to {
+        if snap.is_none() && maximized && !hidden && was == to {
             return None;
         }
         let mut place = from(p.rcNormalPosition);
@@ -365,6 +365,10 @@ pub fn settle(h: isize, l: &Landing) {
 pub fn move_to(h: isize, l: &Landing) -> bool {
     unsafe {
         let (w, r) = (hwnd(h), l.place);
+        if l.maximized && IsZoomed(w).as_bool() && id_of(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST)) == l.monitor {
+            // As it is to be already.
+            return true;
+        }
         if IsIconic(w).as_bool() || IsZoomed(w).as_bool() {
             let p = WINDOWPLACEMENT {
                 length: size_of::<WINDOWPLACEMENT>() as u32,
