@@ -54,18 +54,39 @@ jobs:
           $t=[int64](([DateTime]::Today-[DateTime]'1970-01-01').TotalSeconds)+46800
           $ev=1..8 | ForEach-Object { "{`"title`":`"Training unit $_ with a rather long name`",`"start`":$($t+1800*$_)}" }
           "[$($ev -join ',')]" | Set-Content -Encoding ascii "$env:SMOOTH_HOME\events.json"
+          Remove-Item env:SMOOTH_DEMO -ErrorAction SilentlyContinue
+          $player=@'
+          param($title)
+          [void][Windows.Media.Playback.MediaPlayer,Windows.Media,ContentType=WindowsRuntime]
+          [void][Windows.Media.Core.MediaSource,Windows.Media,ContentType=WindowsRuntime]
+          $m=New-Object Windows.Media.Playback.MediaPlayer
+          $m.CommandManager.IsEnabled=$false
+          $c=$m.SystemMediaTransportControls; $c.IsEnabled=$true; $c.IsPlayEnabled=$true; $c.IsPauseEnabled=$true; $c.IsNextEnabled=$true
+          $c.PlaybackStatus=[Windows.Media.MediaPlaybackStatus,Windows.Media,ContentType=WindowsRuntime]::Playing
+          if($title -ne 'none'){ $d=$c.DisplayUpdater; $d.Type=[Windows.Media.MediaPlaybackType,Windows.Media,ContentType=WindowsRuntime]::Music; $d.MusicProperties.Title=$title; $d.MusicProperties.Artist='Somebody'; $d.Update() }
+          "player $title ready"
+          Start-Sleep 600
+          '@
+          $player=$player -replace '(?m)^ +',''
+          Set-Content "$env:TEMP\player.ps1" $player
+          function play($t){ Start-Process powershell.exe -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File',"$env:TEMP\player.ps1",'-title',"`"$t`"" -WindowStyle Hidden -PassThru -RedirectStandardOutput "$env:TEMP\o-$($t -replace ' ','').txt" -RedirectStandardError "$env:TEMP\e-$($t -replace ' ','').txt" }
+          $a=play 'First song'; Start-Sleep 4; $b=play 'none'; Start-Sleep 6
+          Get-Content "$env:TEMP\o-*.txt","$env:TEMP\e-*.txt"
+          Start-Process powershell.exe -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-Command',"[void][Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager,Windows.Media,ContentType=WindowsRuntime]; Add-Type -AssemblyName System.Runtime.WindowsRuntime; `$o=[Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync(); `$f=([System.WindowsRuntimeSystemExtensions].GetMethods() | ? { `$_.Name -eq 'AsTask' -and `$_.GetParameters().Count -eq 1 -and `$_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation``1' })[0].MakeGenericMethod([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]); `$t=`$f.Invoke(`$null,@(`$o)); `$t.Wait(); 'SESSIONS '+@(`$t.Result.GetSessions()).Count" -RedirectStandardOutput "$env:TEMP\n.txt"; Get-Content "$env:TEMP\n.txt"
           $p=Start-Process target\release\smooth.exe -PassThru; Start-Sleep 14
           function crop2($n){ $i=New-Object System.Drawing.Bitmap 1500,1080; $q=[System.Drawing.Graphics]::FromImage($i); $q.CopyFromScreen(210,0,0,0,$i.Size); $j=New-Object System.Drawing.Bitmap $i,1125,810; $s=New-Object IO.MemoryStream; $j.Save($s,[System.Drawing.Imaging.ImageFormat]::Png); "IMG $n " + [Convert]::ToBase64String($s.ToArray()) }
-          function pos($n){ "AT $n arrows $(find @('Later')) add $(find @('Add to*')) today $(find @('*December 26')) stash $(find @('Show everything'))" }
-          function roll($d,$t){ $r=find @('Later'); [M]::SetCursorPos([int]($r.X-200),[int]($r.Y+130))|Out-Null; Start-Sleep -Milliseconds 300; for($k=0;$k -lt $t;$k++){ [M]::mouse_event(0x800,0,0,$d,[UIntPtr]::Zero); Start-Sleep -Milliseconds 150 }; Start-Sleep 1 }
-          function mid($n){ $r=find @($n); if($r){ $r.X+$r.Width/2 } else { "none" } }
-          press 'Start*'; "AT start panel $(mid 'Search apps*') apps $(mid 'Apps') button $(mid 'Start*')"; crop2 's1'; esc; esc
-          press 'Home, *'; press 'Start*'; "AT start after home panel $(mid 'Search apps*') apps $(mid 'Apps')"; crop2 's2'; esc; esc
-          press 'Home, *'; press 'Outlook*'; press '*December 27'; press 'Outlook meeting'; crop2 'm1'; say 'menu'
-          press 'Add to deadlines'; crop2 'm2'
-          press 'Outlook meeting'; crop2 'm3'; press 'Add to to-dos'; press 'To do*'; crop2 'm4'; esc; esc
-          press 'Deadlines'; crop2 'm5'; say 'deadlines'; esc; esc
-          press 'Home, *'; press '*December 27'; press 'Outlook meeting'; press 'Remove from deadlines'; crop2 'm6'; Start-Sleep 2
-          Get-Content "$env:SMOOTH_HOME\todos.json"
+          function pill($n){ $e=@(names | Select-String '^NAME (First song|Second song|Home) ' | Select-Object -First 1); "AT $n $e" }
+          function side($d){ $r=find @('First song*','Second song*','Home'); if($r){ [M]::SetCursorPos([int]($r.X+$r.Width/2),[int]($r.Y+$r.Height/2))|Out-Null; Start-Sleep 1; [M]::mouse_event(0x1000,0,0,$d,[UIntPtr]::Zero); Start-Sleep 2 } }
+          pill 'start'; crop2 'p0'
+          side 120; pill 'swipe right'; side 120; pill 'again'; side -120; pill 'left'; crop2 'p1'
+          $d=play 'Second song'; Start-Sleep 6; pill 'two songs'
+          side 120; pill 'swipe 1'; side 120; pill 'swipe 2'; side 120; pill 'swipe 3'; side -120; pill 'back'; crop2 'p2'
+          [M]::SetCursorPos(200,300)|Out-Null; Start-Sleep 1
+          press 'First song*'; press 'Second song*'; press 'Whole month'
+          $r=find @('Later'); [M]::SetCursorPos([int]($r.X-200),[int]($r.Y+130))|Out-Null; Start-Sleep 1
+          foreach($k in 1..4){ [M]::mouse_event(0x800,0,0,-120,[UIntPtr]::Zero); Start-Sleep -Milliseconds 200 }; Start-Sleep 1; crop2 'g0'
+          foreach($k in 1..8){ [M]::mouse_event(0x800,0,0,120,[UIntPtr]::Zero) }
+          foreach($k in 1..5){ crop2 "z$k" }
+          Start-Sleep 1; crop2 'g1'
           if(Test-Path "$env:SMOOTH_HOME\crash.txt"){ "CRASH"; Get-Content "$env:SMOOTH_HOME\crash.txt" }
           exit 0
