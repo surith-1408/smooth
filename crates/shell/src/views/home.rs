@@ -48,8 +48,9 @@ struct Fit {
 /// How the panel shares out its height. The list gives way first, and the line to add an event is never covered.
 /// None of it depends on the day: a calendar that moves while you click through it cannot be clicked.
 fn fit(room: f32, tabs: bool) -> Fit {
-    let list = if tabs { (room - GROWN).clamp(120.0, LIST) } else { 0.0 };
-    let most = (room - list).max(EVENT);
+    // On a low screen the list shrinks to little more than one line, and after that the calendar, which scrolls anyway.
+    let list = if tabs { (room - GROWN).clamp(120.0, LIST).min((room - EVENT).max(74.0)) } else { 0.0 };
+    let most = room - list;
     Fit { list, events: most.min(EVENTS), most }
 }
 /// Scrolling by `by` over the calendar. First the panel grows, up to `most` more, then the calendar and the events move
@@ -450,7 +451,7 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     for (i, r) in names.into_iter().enumerate() {
         ui.center(weekday_short(first(st).add(i as i64).weekday()).trim_end_matches('.'), r, 11.5, 400, c.faint);
     }
-    let view = a.cut_top(weeks_height(st) + shown(st, ui.ctx));
+    let view = a.cut_top((weeks_height(st) + shown(st, ui.ctx)).max(WEEK));
     ui.out.low = Some((view, weeks_height(st) + st.agenda(st.day).len().max(1) as f32 * EVENT));
     a.cut_top(8.0);
     ui.out.foot = Some(a.cut_top(40.0));
@@ -537,11 +538,11 @@ mod tests {
     use super::*;
     #[test]
     fn a_busy_day_leaves_room_to_add_an_event() {
-        for room in 160..900 {
+        for room in -100..900 {
             let room = room as f32;
             let f = fit(room, true);
             assert!(f.list + f.most <= room, "{room}: {f:?}");
-            assert!((120.0..=LIST).contains(&f.list) && f.events <= f.most);
+            assert!((74.0..=LIST).contains(&f.list) && f.events <= f.most);
         }
         assert_eq!(fit(500.0, true), Fit { list: LIST, events: EVENTS, most: 500.0 - LIST });
     }
