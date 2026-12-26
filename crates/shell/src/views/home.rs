@@ -29,16 +29,22 @@ fn weeks(st: &State) -> usize {
     let start = first.week_start(st.cfg.general.week_starts_monday);
     ((first.days() - start.days()) as usize + first.month_len() as usize).div_ceil(7)
 }
-fn agenda_height(st: &State) -> f32 {
-    let n = st.agenda(st.day).len();
-    if n == 0 {
-        40.0
-    } else {
-        n.min(4) as f32 * 40.0
-    }
+/// The height of one event of the day.
+const EVENT: f32 = 40.0;
+/// Where the day's events end and scrolling begins, and how tall the list above the calendar is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Fit {
+    list: f32,
+    events: usize,
 }
-
-pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
+/// How the panel shares out its height. The list gives way first, so that a busy day shows three events and the
+/// line to add one is never covered. The list does not depend on the day, or it would jump from day to day.
+fn fit(room: f32) -> Fit {
+    let list = (room - 3.0 * EVENT).clamp(120.0, LIST);
+    Fit { list, events: (((room - list) / EVENT) as usize).clamp(1, 4) }
+}
+/// Everything but the list and the events.
+fn rest(st: &State) -> f32 {
     let h = &st.cfg.home;
     let mut y = PAD + 50.0 + 12.0;
     if h.media && st.track.is_some() {
@@ -48,14 +54,36 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
         y += 52.0 + 10.0;
     }
     if tab(st).is_some() {
-        y += 36.0 + 10.0 + LIST + 10.0;
+        y += 36.0 + 10.0 + 10.0;
     }
     if h.calendar {
-        y += 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0 + PAD - 4.0;
+        y += 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + 8.0 + 40.0 + PAD - 4.0;
+    }
+    y
+}
+fn shares(st: &State, ctx: Ctx) -> Fit {
+    if !st.cfg.home.calendar {
+        return Fit { list: LIST, events: 0 };
+    }
+    let room = ctx.h - 24.0 - rest(st);
+    if tab(st).is_some() {
+        fit(room)
+    } else {
+        Fit { list: 0.0, events: ((room / EVENT) as usize).clamp(1, 4) }
+    }
+}
+
+pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
+    let f = shares(st, ctx);
+    let mut y = rest(st);
+    if tab(st).is_some() {
+        y += f.list;
+    }
+    if st.cfg.home.calendar {
+        y += st.agenda(st.day).len().clamp(1, f.events) as f32 * EVENT;
     }
     (W, y.min(ctx.h - 24.0))
 }
-
 pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let h = &st.cfg.home;
@@ -102,7 +130,7 @@ pub fn draw(ui: &mut Ui) {
             .collect();
         ui.segments(a.cut_top(36.0), &items);
         a.cut_top(10.0);
-        let mut list = a.cut_top(LIST);
+        let mut list = a.cut_top(shares(st, ui.ctx).list);
         a.cut_top(10.0);
         if on == Tab::Todo {
             ui.field(list.cut_bottom(36.0), Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.0);
@@ -406,8 +434,21 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     if list.is_empty() {
         ui.text(tr("Nothing planned"), a.cut_top(40.0).inset(4.0, 0.0), 13.0, 400, c.dim);
     }
-    for (i, (start, end, title, place, own)) in list.iter().take(4).enumerate() {
-        let mut r = a.cut_top(40.0).inset(0.0, 2.0);
+    let shown = shares(st, ui.ctx).events;
+    let hidden = list.len().saturating_sub(shown);
+    let from = st.agenda_from.min(hidden);
+    let all = rect(a.x, a.y, a.w, list.len().min(shown) as f32 * EVENT);
+    if hidden > 0 {
+        a.w -= 9.0;
+        ui.out.rolls = Some((all, hidden));
+        // Where in the day this is.
+        let track = rect(all.right() - 4.0, all.y + 4.0, 3.0, all.h - 8.0);
+        let h = track.h * shown as f32 / list.len() as f32;
+        ui.p.fill(track, 1.5, c.card);
+        ui.p.fill(rect(track.x, track.y + (track.h - h) * from as f32 / hidden as f32, 3.0, h), 1.5, c.faint);
+    }
+    for (start, end, title, place, own) in list.iter().skip(from).take(shown) {
+        let mut r = a.cut_top(EVENT).inset(0.0, 2.0);
         ui.p.fill(r, 11.0, c.card);
         let all_day = end - start >= 86400 || minutes(*start) == 0 && (own.is_some() || end > start && minutes(*end) == 0);
         let past = if all_day { st.day < today } else { *end.max(start) < st.now };
@@ -418,16 +459,31 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
         if let Some(k) = own {
             ui.icon_button(r.cut_right(32.0).center(26.0, 26.0), g::CLOSE, tr("Delete"), Act::EventDelete(*k));
         }
-        if i == 3 && list.len() > 4 {
-            ui.right(&format!("+{}", list.len() - 4), r.cut_right(34.0).inset(6.0, 0.0), 12.0, 600, c.dim);
-        }
+        r.cut_right(8.0);
         let w = ui.p.measure(title, 13.0, 400).min(r.w);
         ui.text(title, r, 13.0, 400, if past { c.dim } else { c.text });
         if !place.is_empty() && r.w - w > 60.0 {
             ui.text(place, rect(r.x + w + 10.0, r.y, r.w - w - 18.0, r.h), 12.0, 400, c.faint);
         }
     }
+    a.w = all.w;
     a.cut_top(8.0);
     let hint = if st.day == today { tr("Add to today: lunch 13:00") } else { tr("Add to this day: lunch 13:00") };
     ui.field(a.cut_top(40.0), Field::Agenda, hint, Some(g::ADD), 13.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_busy_day_leaves_room_to_add_an_event() {
+        for room in 160..600 {
+            let room = room as f32;
+            let f = fit(room);
+            assert!(f.list + f.events as f32 * EVENT <= room, "{room}: {f:?}");
+            assert!((120.0..=LIST).contains(&f.list));
+        }
+        assert_eq!(fit(260.0).events, 3);
+        assert_eq!(fit(500.0), Fit { list: LIST, events: 4 });
+    }
 }

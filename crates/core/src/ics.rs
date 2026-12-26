@@ -30,6 +30,17 @@ fn unescape(s: &str) -> String {
     s.replace("\\n", " ").replace("\\N", " ").replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\").trim().to_string()
 }
 
+/// Canvas ends every title with the number of the course, as in "Report [14329.202610]". It tells nobody anything.
+fn without_course(title: String) -> String {
+    let cut = title.strip_suffix(']').and_then(|t| t.rsplit_once(" [")).filter(|(name, code)| {
+        !name.trim().is_empty() && code.rsplit_once('.').is_some_and(|(id, term)| !id.is_empty() && !id.contains(' ') && term.len() == 6 && term.bytes().all(|b| b.is_ascii_digit()))
+    });
+    match cut {
+        Some((name, _)) => name.trim_end().to_string(),
+        None => title,
+    }
+}
+
 /// A line as name, parameters and value. A colon in quotes belongs to a parameter.
 fn property(line: &str) -> Option<(String, &str, &str)> {
     let mut quoted = false;
@@ -189,7 +200,7 @@ pub fn events(text: &str, from: Date, to: Date, to_local: &dyn Fn(i64) -> i64) -
         }
         let Some(r) = cur.as_mut().filter(|_| nested == 0) else { continue };
         match name.as_str() {
-            "SUMMARY" => r.title = unescape(val),
+            "SUMMARY" => r.title = without_course(unescape(val)),
             "LOCATION" => r.place = unescape(val),
             "DTSTART" => r.start = read(params, val),
             "DTEND" => r.end = local(params, val),
@@ -338,6 +349,15 @@ mod tests {
     fn list(body: &str, from: Date, days: i64) -> Vec<(String, String)> {
         let t = format!("BEGIN:VCALENDAR\r\n{}\r\nEND:VCALENDAR", body.replace('\n', "\r\n"));
         events(&t, from, from.add(days), &|u| u + 3600).into_iter().map(|e| (e.title, format!("{} {}", Date::of(e.start).key(), crate::date::clock(crate::date::minutes(e.start), true)))).collect()
+    }
+    #[test]
+    fn course_numbers_go() {
+        let t = |s: &str| without_course(s.into());
+        assert_eq!(t("Design report [12345.202610]"), "Design report");
+        assert_eq!(t("CORE - Bias [ABCD-123456789.202610]"), "CORE - Bias");
+        for keep in ["Lunch [Ann]", "Talk [v2.1]", "[12345.202610]", "Plan [see 1.202610]"] {
+            assert_eq!(t(keep), keep);
+        }
     }
     #[test]
     fn single_folded_and_utc() {
