@@ -115,6 +115,7 @@ pub enum Field {
     Search,
     Todo,
     Agenda,
+    Due,
     Timer,
     WifiPassword,
     Town,
@@ -196,6 +197,11 @@ pub enum Act {
     Edit(String),
     TodoDone(usize),
     TodoDelete(usize),
+    /// Make a to-do a deadline as well, or no longer.
+    TodoDue(usize),
+    /// Show a deadline among the things to do as well, or no longer.
+    TodoListed(usize),
+    DueDelete(usize),
     NoteOpen(u32),
     /// Show a thread of T3 Code.
     Agent(String),
@@ -407,6 +413,8 @@ pub struct State {
     pub events: Vec<Event>,
     pub own: Vec<OwnEvent>,
     pub todos: Vec<Todo>,
+    /// The to-do that waits for its date in the field below the list.
+    pub due_for: Option<usize>,
     pub stash: Stash,
     pub screen: ScreenTime,
     pub accounts: Vec<Plan>,
@@ -498,6 +506,7 @@ impl State {
             events: vec![],
             own: vec![],
             todos: vec![],
+            due_for: None,
             stash: Default::default(),
             screen: Default::default(),
             accounts: vec![],
@@ -663,10 +672,16 @@ impl State {
             .map(|e| (if e.all_day { a } else { e.start }, if e.all_day { b } else { e.end }, e.title.clone(), e.place.clone(), None))
             .collect();
         v.extend(self.own.iter().enumerate().filter(|(_, e)| e.start >= a && e.start < b).map(|(i, e)| (e.start, e.start, e.title.clone(), String::new(), Some(i))));
+        // Those from a calendar are among its events already.
+        v.extend(self.todos.iter().filter(|t| t.from.is_none()).filter_map(|t| Some((t.due.filter(|d| (a..b).contains(d))?, t))).map(|(d, t)| (d, d, t.text.clone(), String::new(), None)));
         v.sort_by(|a, b| (a.0, &a.2, a.1, &a.3).cmp(&(b.0, &b.2, b.1, &b.3)));
         // The same event in two calendars is one event, but only if everything about it is the same.
         v.dedup_by(|a, b| a.4.is_none() && b.4.is_none() && (a.0, a.1, &a.2, &a.3) == (b.0, b.1, &b.2, &b.3));
         v
+    }
+    /// The things to do, with their places in the list.
+    pub fn to_do(&self) -> impl Iterator<Item = (usize, &Todo)> {
+        self.todos.iter().enumerate().filter(|(_, t)| t.listed && !t.hidden)
     }
     pub fn unread(&self) -> usize {
         self.notes.len()
@@ -703,7 +718,7 @@ mod tests {
     fn a_holiday_lasts_all_day() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None });
         let d = Date::new(2026, 12, 24);
-        st.events = vec![Event { title: "Holiday".into(), place: String::new(), start: d.at(0), end: d.add(2).at(0), all_day: true }];
+        st.events = vec![Event { uid: String::new(), title: "Holiday".into(), place: String::new(), start: d.at(0), end: d.add(2).at(0), all_day: true }];
         for day in [d, d.add(1)] {
             let v = st.agenda(day);
             assert_eq!((v.len(), v[0].0, v[0].1), (1, day.at(0), day.add(1).at(0)));
@@ -711,7 +726,7 @@ mod tests {
         assert!(st.agenda(d.add(2)).is_empty());
         st.events.push(st.events[0].clone());
         assert_eq!(st.agenda(d).len(), 1, "in two calendars, but one event");
-        let talk = |place: &str, hours: i64| Event { title: "Talk".into(), place: place.into(), start: d.at(720), end: d.at(720 + hours * 60), all_day: false };
+        let talk = |place: &str, hours: i64| Event { uid: String::new(), title: "Talk".into(), place: place.into(), start: d.at(720), end: d.at(720 + hours * 60), all_day: false };
         st.events = vec![talk("Room 309", 2), talk("Room 300", 1), talk("Room 300", 2)];
         assert_eq!(st.agenda(d).len(), 3, "another room or another length is another event");
     }

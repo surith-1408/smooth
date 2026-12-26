@@ -3,6 +3,8 @@ use crate::date::{Date, DAY};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Event {
+    /// What the calendar calls it. Not unique for one that repeats.
+    pub uid: String,
     pub title: String,
     pub place: String,
     /// Local seconds.
@@ -226,7 +228,7 @@ pub fn events(text: &str, from: Date, to: Date, to_local: &dyn Fn(i64) -> i64) -
             let s = here(t, zone);
             let gone = r.skip.contains(&s) || r.recurrence_id.is_none() && moved.iter().any(|m| m.0 == r.uid && m.1 == s);
             if !gone && s < hi && (s + len > lo || s >= lo) {
-                out.push(Event { title: r.title.clone(), place: r.place.clone(), start: s, end: s + len, all_day });
+                out.push(Event { uid: r.uid.clone(), title: r.title.clone(), place: r.place.clone(), start: s, end: s + len, all_day });
             }
         };
         if r.rule.is_empty() || r.recurrence_id.is_some() {

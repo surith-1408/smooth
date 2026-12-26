@@ -1,5 +1,5 @@
 //! The pill's main panel: music, timer, things kept, the day.
-use super::bar::{greeting, music_color};
+use super::bar::{greeting, music_color, press_color, until};
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::Align;
@@ -161,7 +161,7 @@ pub fn draw(ui: &mut Ui) {
             .map(|t| {
                 let (name, n) = match t {
                     Tab::Stash => (tr("Stash"), 0),
-                    Tab::Todo => (tr("To do"), st.todos.iter().filter(|t| !t.done).count()),
+                    Tab::Todo => (tr("To do"), st.to_do().filter(|t| !t.1.done).count()),
                     Tab::Notes => (tr("Notifications"), st.unread()),
                 };
                 (if n > 0 { format!("{name}  {n}") } else { name.to_string() }, t == on, Act::Tab(t))
@@ -172,7 +172,7 @@ pub fn draw(ui: &mut Ui) {
         let mut list = a.cut_top(shares(st, ui.ctx).list);
         a.cut_top(10.0);
         if on == Tab::Todo {
-            ui.field(list.cut_bottom(36.0), Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.0);
+            ui.field(list.cut_bottom(36.0), Field::Todo, if st.due_for.is_some() { tr("When is it due?") } else { tr("Add a to-do") }, Some(g::ADD), 13.0);
             list.cut_bottom(6.0);
         }
         let rows = rows(st, on);
@@ -326,7 +326,7 @@ fn timer(ui: &mut Ui, r: Rect) {
 fn rows(st: &State, t: Tab) -> usize {
     match t {
         Tab::Stash => st.stash.items.len(),
-        Tab::Todo => st.todos.len(),
+        Tab::Todo => st.to_do().count(),
         Tab::Notes => st.notes.len(),
     }
 }
@@ -383,7 +383,7 @@ pub fn body(ui: &mut Ui) {
             ui.button(clear, None, tr("Clear everything"), Kind::Quiet, Act::StashClear);
         }
         Tab::Todo => {
-            for (i, t) in st.todos.iter().enumerate() {
+            for (i, t) in st.to_do() {
                 let mut r = a.cut_top(h);
                 let hit = rect(r.x, r.y + 1.0, r.w, h - 2.0);
                 let s = ui.spot(hit, &t.text, 10.0, Act::TodoDone(i));
@@ -398,6 +398,15 @@ pub fn body(ui: &mut Ui) {
                 }
                 r.cut_left(10.0);
                 ui.icon_button(r.cut_right(30.0).center(26.0, 26.0), g::CLOSE, tr("Delete"), Act::TodoDelete(i));
+                let flag = r.cut_right(28.0).center(26.0, 26.0);
+                if t.from.is_some() {
+                    ui.p.icon(g::FLAG, flag, 13.0, c.accent);
+                } else {
+                    super::widgets::link(ui, flag, g::FLAG, tr("Also a deadline"), t.due.is_some(), Act::TodoDue(i));
+                }
+                if let Some(due) = t.due.filter(|_| !t.done) {
+                    ui.right(&until(due, st.now, false), r.cut_right(62.0).inset(6.0, 0.0), 12.0, 600, press_color(&c, due, st.now));
+                }
                 ui.text(&t.text, r, 13.0, 400, if t.done { c.faint } else { c.text });
             }
         }

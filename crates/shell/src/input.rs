@@ -787,6 +787,9 @@ impl App {
         }
         self.commit_field();
         self.st.field = f;
+        if self.st.due_for.take().is_some() {
+            self.st.drafts.remove(&Field::Todo);
+        }
         if let Some(f) = f {
             self.st.drafts.entry(f).or_default();
         }

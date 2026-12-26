@@ -7,6 +7,7 @@ use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Ai, Count, Detail, DiskShows, Island};
 use smooth_core::date::{countdown, minutes, span, Date};
+use smooth_core::deadlines::{self, Left};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, tr, weekday_short};
 use smooth_core::{rect, Rect};
@@ -103,6 +104,7 @@ fn detail(st: &State, i: Island) -> String {
             what + &all.join(", ")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
+        Island::Deadlines => next_due(st).map_or(tr("Nothing due").into(), |(t, due)| format!("{}, {}", t.text, until(due, st.now, true))),
         _ => String::new(),
     }
 }
@@ -140,6 +142,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
+        Island::Deadlines => w("Deadlines"),
         Island::Status | Island::Apps | Island::Tray => None,
     }
 }
@@ -169,6 +172,24 @@ pub fn load_track(c: &Palette, v: f32) -> Color {
     } else {
         c.track
     }
+}
+/// The next thing that is due.
+fn next_due(st: &State) -> Option<(&smooth_core::store::Todo, i64)> {
+    let t = deadlines::order(&st.todos).first().map(|&i| &st.todos[i]).filter(|t| !t.done)?;
+    Some((t, t.due?))
+}
+/// How long there is left, in words.
+pub fn until(due: i64, now: i64, long: bool) -> String {
+    match deadlines::left(due, now) {
+        Left::Over => tr("overdue").into(),
+        Left::Minutes(n) => format!("{n} min"),
+        Left::Hours(n) => format!("{n} h"),
+        Left::Days(n) if long => plural(n as u64, "day", "days", ["dzień", "dni", "dni"]),
+        Left::Days(n) => format!("{n} d"),
+    }
+}
+pub fn press_color(c: &Palette, due: i64, now: i64) -> Color {
+    [c.dim, c.warn, c.bad][deadlines::pressing(due, now) as usize]
 }
 /// How far a limit is used, in words.
 pub fn limit(ai: &Ai, used: f32) -> String {
@@ -427,6 +448,22 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.gap(5.0);
             f.text(&span(st.screen.total(day)), 13.0, 600, c.text);
         }
+        Island::Deadlines => match next_due(st) {
+            Some((t, due)) => {
+                let col = press_color(&c, due, st.now);
+                f.icon(g::FLAG, 13.0, col);
+                f.gap(8.0);
+                let w = f.sh.measure(&t.text, 13.0, 400, None).0.ceil().min(150.0) + 1.0;
+                f.add(w, |ui, r| ui.text(&t.text, r, 13.0, 400, c.text));
+                f.gap(8.0);
+                f.text(&until(due, st.now, false), 13.0, 600, col);
+            }
+            None => {
+                f.icon(g::FLAG, 13.0, c.dim);
+                f.gap(8.0);
+                f.text(tr("Nothing due"), 12.5, 400, c.dim);
+            }
+        },
         Island::Wallpaper => {
             f.x = 5.0;
             f.add(74.0, |ui, r| {

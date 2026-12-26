@@ -52,7 +52,8 @@ pub enum Msg {
     Files(String, Vec<os::files::Hit>),
     Weather(Option<Weather>),
     Towns(Vec<Town>),
-    Events(Vec<Event>),
+    /// The events, the deadlines among them, and whether every calendar could be read.
+    Events(Vec<Event>, Vec<smooth_core::deadlines::Found>, bool),
     Github(Vec<(Date, u8, u32)>),
     Limits(Vec<Plan>, Found),
     Release(crate::update::Answer),
@@ -314,14 +315,15 @@ pub fn towns(link: &Link, name: &str) {
     thread("towns", move || link.send(Msg::Towns(os::web::get(&url).map(|j| feeds::towns(&j)).unwrap_or_default())));
 }
 /// Calendars from last year to next year; a calendar that cannot be fetched keeps its last copy.
-pub fn calendars(link: &Link, urls: Vec<String>) {
+/// Each comes with whether it is used for deadlines.
+pub fn calendars(link: &Link, urls: Vec<(String, bool)>) {
     let link = link.clone();
     thread("calendars", move || {
         let today = Date::of(os::util::local_now());
         let dir = data_dir().join("calendars");
         let _ = std::fs::create_dir_all(&dir);
-        let mut all = vec![];
-        for u in &urls {
+        let (mut all, mut found, mut whole) = (vec![], vec![], true);
+        for (u, deadlines) in &urls {
             let copy = dir.join(format!("{:016x}.ics", hash(u)));
             let text = match os::web::get(u) {
                 Ok(t) if t.contains("BEGIN:VCALENDAR") => {
@@ -330,10 +332,15 @@ pub fn calendars(link: &Link, urls: Vec<String>) {
                 }
                 _ => std::fs::read_to_string(&copy).unwrap_or_default(),
             };
-            all.extend(ics::events(&text, today.add(-60), today.add(370), &to_local));
+            whole &= !text.is_empty();
+            let events = ics::events(&text, today.add(-60), today.add(370), &to_local);
+            if *deadlines {
+                found.extend(smooth_core::deadlines::find(&events, os::util::local_now()));
+            }
+            all.extend(events);
         }
         all.sort_by_key(|e| e.start);
-        link.send(Msg::Events(all));
+        link.send(Msg::Events(all, found, whole));
     });
 }
 fn hash(s: &str) -> u64 {
