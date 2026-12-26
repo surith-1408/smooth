@@ -181,6 +181,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Github => "GitHub",
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
+        Island::Deadlines => tr("Deadlines"),
     }
 }
 
@@ -460,6 +461,9 @@ fn rows(l: &mut List, p: Page) {
                         }
                     })),
                 );
+                let (on, u) = (cfg.feeds.has_deadlines(u), u.clone());
+                let what = if smooth_core::deadlines::is_canvas(&u) { tr("Only the assignments, not the other events") } else { tr("Every event in this calendar counts as one") };
+                l.switch(tr("Use for deadlines"), what, on, Act::Set(Rc::new(move |c| drop(c.feeds.deadlines.insert(u.clone(), !on)))));
             }
             l.field(tr("Add a calendar"), tr("Private .ics address from Google, Outlook or Apple"), Field::Calendar, "https://…");
             l.section(tr("Accounts"));

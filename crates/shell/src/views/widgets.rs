@@ -3,8 +3,9 @@ use super::bar::*;
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::{Count, Island, Seat};
-use smooth_core::date::{span, Date, DAY};
-use smooth_core::i18n::{capital, plural, tr, weekday, weekday_short};
+use smooth_core::date::{clock, minutes, span, Date, DAY};
+use smooth_core::deadlines;
+use smooth_core::i18n::{capital, long_date, plural, tr, weekday, weekday_short};
 use smooth_core::usage::{seats, Plan, Window};
 use smooth_core::{rect, Rect};
 use smooth_platform::media::{Button, Cmd, Player};
@@ -13,6 +14,8 @@ use smooth_platform::wins::Win;
 const PAD: f32 = 18.0;
 const TOP: usize = 6;
 const TRANSPORT: f32 = 44.0;
+/// The height of one deadline.
+const DUE: f32 = 50.0;
 /// One window among those of an app.
 pub const PREVIEW: (f32, f32) = (230.0, 170.0);
 
@@ -34,6 +37,10 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Github => (400.0, 260.0),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
+            Island::Deadlines => {
+                let n = deadlines::order(&st.todos).len();
+                (420.0, (PAD * 2.0 + 30.0 + if n == 0 { 120.0 } else { n.min(6) as f32 * DUE } + 8.0 + 40.0).min(max))
+            }
             Island::Apps => {
                 let n = st.tasks_on(ctx.monitor).len().saturating_sub(ctx.apps).max(1);
                 (n.min(5) as f32 * 84.0 + 24.0, (n.div_ceil(5) as f32 * 86.0 + 24.0).min(max))
@@ -132,6 +139,18 @@ pub fn draw(ui: &mut Ui, w: &What) {
         }
         Island::Ai => limits(ui, a),
         Island::Github => github(ui, a),
+        Island::Deadlines => {
+            let all = deadlines::order(&st.todos);
+            let open = all.iter().filter(|&&i| !st.todos[i].done).count();
+            title(ui, &mut a, tr("Deadlines"), &if open > 0 { open.to_string() } else { String::new() });
+            ui.field(a.cut_bottom(40.0), Field::Due, tr("Add a deadline: report 15 Jan 17:00"), Some(g::ADD), 13.0);
+            a.cut_bottom(8.0);
+            if all.is_empty() {
+                ui.empty(a, g::FLAG, tr("Nothing due"), tr("Assignments from Canvas come here by themselves"));
+            } else {
+                ui.out.body = Some((a, all.len() as f32 * DUE));
+            }
+        }
         Island::ScreenTime => screen(ui, a),
         Island::Wallpaper => {
             title(ui, &mut a, tr("Wallpaper"), "");
@@ -370,6 +389,43 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
     }
 }
 
+/// A small switch that puts something on another list as well.
+pub fn link(ui: &mut Ui, r: Rect, glyph: char, label: &'static str, on: bool, act: Act) {
+    let c = ui.c;
+    if on {
+        ui.p.fill(r, 8.0, c.accent.alpha(0.18));
+    }
+    ui.p.icon(glyph, r, 13.0, if on { c.accent } else { c.faint });
+    let s = ui.spot(r, label, 8.0, act);
+    s.role = Role::Toggle(on);
+    s.tip = Some(label.into());
+}
+
+fn due(ui: &mut Ui, r: Rect, i: usize) {
+    let (st, c) = (ui.st, ui.c);
+    let t = &st.todos[i];
+    let when = t.due.unwrap_or_default();
+    let mut r = r.inset(0.0, 1.0);
+    ui.spot(r, &format!("{}, {}", t.text, until(when, st.now, true)), 10.0, Act::TodoDone(i)).role = Role::Toggle(t.done);
+    r.cut_left(8.0);
+    let b = r.cut_left(20.0).center(18.0, 18.0);
+    if t.done {
+        ui.p.fill(b, 6.0, c.accent);
+        ui.p.icon(g::CHECK, b, 11.0, c.on_accent);
+    } else {
+        ui.p.stroke(b, 6.0, 1.6, c.faint);
+    }
+    r.cut_left(10.0);
+    ui.icon_button(r.cut_right(30.0).center(26.0, 26.0), g::CLOSE, tr("Delete"), Act::DueDelete(i));
+    link(ui, r.cut_right(30.0).center(26.0, 26.0), g::TODO, tr("Also in the to-do list"), t.listed, Act::TodoListed(i));
+    if !t.done {
+        ui.right(&until(when, st.now, true), r.cut_right(68.0).inset(8.0, 0.0), 12.5, 600, press_color(&c, when, st.now));
+    }
+    ui.text(&t.text, rect(r.x, r.y + 6.0, r.w, 20.0), 13.0, 600, if t.done { c.faint } else { c.text });
+    let day = format!("{}, {}", capital(&long_date(Date::of(when))), clock(minutes(when), st.h24()));
+    ui.text(&day, rect(r.x, r.y + 25.0, r.w, 17.0), 12.0, 400, c.dim);
+}
+
 fn github(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let user = &st.cfg.feeds.github;
@@ -537,6 +593,12 @@ pub fn body(ui: &mut Ui, w: &What) {
         for p in &all {
             let r = a.cut_top(plan_height(p, utc(st)));
             plan(ui, rect(r.x, r.y, r.w, r.h - 10.0), p);
+        }
+        return;
+    }
+    if *w == What::Widget(Island::Deadlines) {
+        for i in deadlines::order(&st.todos) {
+            due(ui, a.cut_top(DUE), i);
         }
         return;
     }

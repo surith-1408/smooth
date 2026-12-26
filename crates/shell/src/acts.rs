@@ -6,6 +6,7 @@ use crate::state::*;
 use crate::surface::{Poke, STEP};
 use crate::views::topic;
 use smooth_core::config::Island;
+use smooth_core::deadlines;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
@@ -214,11 +215,47 @@ impl App {
                 }
                 self.todos_changed();
             }
+            // What a calendar says is a deadline stays one.
             Act::TodoDelete(i) => {
-                if i < self.st.todos.len() {
-                    self.st.todos.remove(i);
+                match self.st.todos.get_mut(i) {
+                    Some(t) if t.from.is_some() => t.listed = false,
+                    Some(_) => drop(self.st.todos.remove(i)),
+                    None => {}
                 }
                 self.todos_changed();
+            }
+            Act::DueDelete(i) => {
+                match self.st.todos.get_mut(i) {
+                    Some(t) if t.from.is_some() => (t.listed, t.hidden) = (false, true),
+                    Some(_) => drop(self.st.todos.remove(i)),
+                    None => {}
+                }
+                self.todos_changed();
+            }
+            Act::TodoListed(i) => {
+                if let Some(t) = self.st.todos.get_mut(i) {
+                    t.listed ^= true;
+                }
+                self.todos_changed();
+            }
+            Act::TodoDue(i) => {
+                let today = self.st.today();
+                let Some(t) = self.st.todos.get_mut(i).filter(|t| t.from.is_none()) else { return };
+                if t.due.is_some() {
+                    t.due = None;
+                    self.todos_changed();
+                } else if t.day > today {
+                    t.due = Some(t.day.at(deadlines::MIDNIGHT));
+                    self.todos_changed();
+                } else {
+                    // It has no date yet, so ask for one where it was written.
+                    let text = format!("{} ", t.text);
+                    self.todos_changed();
+                    self.set_field(Some(Field::Todo));
+                    self.st.drafts.insert(Field::Todo, TextBox::new(&text));
+                    self.st.due_for = Some(i);
+                    self.dirty |= topic::EDIT;
+                }
             }
             Act::Agent(id) => {
                 if self.st.toast.as_ref().is_some_and(|t| t.to == To::Thread(id.clone())) {
@@ -536,6 +573,8 @@ impl App {
     }
     fn todos_changed(&mut self) {
         self.unsaved.todos = true;
+        // The places in the list may have changed.
+        self.st.due_for = None;
         self.after(Tick::Save, 500);
         self.dirty |= topic::LISTS;
     }
@@ -554,14 +593,28 @@ impl App {
         };
         match f {
             Field::Search | Field::Filter | Field::Clips => {}
-            Field::Todo | Field::Agenda => {
+            Field::Due | Field::Todo if f == Field::Due || self.st.due_for.is_some() => {
+                let today = self.st.today();
+                let Some(e) = quickadd::parse(&text, today) else { return };
+                if e.day == today && e.minutes.is_none() && e.title.split_whitespace().eq(text.split_whitespace()) {
+                    return self.say(tr("When is it due?"), tr("Add a day, such as 15 Jan or Friday 17:00"));
+                }
+                let due = Some(e.day.at(e.minutes.unwrap_or(deadlines::MIDNIGHT)));
+                match self.st.due_for.filter(|_| f == Field::Todo).and_then(|i| self.st.todos.get_mut(i)) {
+                    Some(t) => (t.text, t.day, t.due) = (e.title, e.day, due),
+                    None => self.st.todos.push(Todo { due, listed: false, ..Todo::new(e.title, e.day) }),
+                }
+                self.todos_changed();
+                clear(self);
+            }
+            Field::Todo | Field::Agenda | Field::Due => {
                 let today = self.st.today();
                 let Some(e) = quickadd::parse(&text, today) else { return };
                 // On another day's page a day has to be named only to mean a different one.
                 let day = if f == Field::Agenda && e.day == today { self.st.day } else { e.day };
                 match (f, e.minutes) {
                     (Field::Todo, None) => {
-                        self.st.todos.push(Todo { text: e.title, done: false, day });
+                        self.st.todos.push(Todo::new(e.title, day));
                         self.todos_changed();
                     }
                     (_, m) => {
@@ -666,10 +719,19 @@ impl App {
         }
     }
 
+    /// Take over what the calendars say about deadlines.
+    pub fn deadlines(&mut self, found: &[deadlines::Found], whole: bool) {
+        let now = self.st.now;
+        let was = self.st.todos.len();
+        self.st.todos.retain(|t| !deadlines::over(t, now));
+        if deadlines::absorb(&mut self.st.todos, found, whole, now) || self.st.todos.len() != was {
+            self.todos_changed();
+        }
+    }
     /// To-dos ticked off before today have done their duty.
     pub fn tidy(&mut self) {
-        let today = self.st.today();
-        self.st.todos.retain(|t| !(t.done && t.day < today));
+        let now = self.st.now;
+        self.st.todos.retain(|t| !deadlines::over(t, now));
         let old = self.st.now - 90 * 86400;
         self.st.own.retain(|e| e.start > old);
     }

@@ -5,10 +5,16 @@ those who use Smooth: what they will notice, in plain words.
 
 ## 1.1.0
 
-Everything that is new in the original Smooth 0.5.0.
+Deadlines, a calmer calendar, and everything that is new in the original Smooth 0.5.0.
 
 ### New
 
+- Deadlines have an island of their own: what is due next and how long is left, yellow within three days and red within one. Click it for
+  the whole list, tick things off, or add one: "report 15 Jan 17:00". Turn it on under Settings → Bar.
+- Assignments from Canvas come in by themselves once its calendar is added. Every calendar has the switch "Use for deadlines"; it starts on
+  for Canvas and off for the rest.
+- A deadline can be in the to-do list too, and a to-do can be a deadline. Ticked off in one, it is ticked off in the other.
+- Dates such as "15 Jan" and "15/01" are understood wherever you add something.
 - Icons of programs in the background can be pinned to the bar. Choose "Pin icons" in quick settings, or go to Settings → Bar → Tray
   icons.
 - With a bar on every screen, each can show only the apps that have a window there. It is "Open apps" under Settings → Bar.

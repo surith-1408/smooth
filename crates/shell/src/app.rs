@@ -765,7 +765,8 @@ impl App {
                 }
             }
             Tick::Calendars => {
-                let urls = self.st.cfg.feeds.calendars.clone();
+                let feeds = &self.st.cfg.feeds;
+                let urls: Vec<_> = feeds.calendars.iter().map(|u| (u.clone(), feeds.has_deadlines(u))).collect();
                 if !urls.is_empty() {
                     jobs::calendars(&self.link, urls);
                     self.after(Tick::Calendars, 30 * 60_000);
@@ -1171,9 +1172,10 @@ impl App {
                 st.towns = v;
                 self.dirty |= topic::VIEW;
             }
-            Msg::Events(v) => {
+            Msg::Events(v, found, whole) => {
                 st.events = v;
                 self.dirty |= topic::AGENDA;
+                self.deadlines(&found, whole);
             }
             Msg::Github(v) => {
                 st.github = v;
@@ -2248,6 +2250,11 @@ impl App {
         }
         if was.feeds.calendars != now.feeds.calendars {
             self.st.events.clear();
+            self.later(Tick::Calendars, 0);
+            if now.feeds.calendars.is_empty() {
+                self.deadlines(&[], true);
+            }
+        } else if was.feeds.deadlines != now.feeds.deadlines {
             self.later(Tick::Calendars, 0);
         }
         if was.alerts.agents != now.alerts.agents {

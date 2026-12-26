@@ -126,11 +126,25 @@ pub enum Island {
     ScreenTime,
     Wallpaper,
     Tray,
+    Deadlines,
 }
 
 impl Island {
-    pub const ALL: &'static [Island] =
-        &[Island::Status, Island::Pill, Island::Apps, Island::Memory, Island::Cpu, Island::Disk, Island::Network, Island::Ai, Island::Github, Island::ScreenTime, Island::Wallpaper, Island::Tray];
+    pub const ALL: &'static [Island] = &[
+        Island::Status,
+        Island::Pill,
+        Island::Apps,
+        Island::Memory,
+        Island::Cpu,
+        Island::Disk,
+        Island::Network,
+        Island::Ai,
+        Island::Github,
+        Island::ScreenTime,
+        Island::Wallpaper,
+        Island::Deadlines,
+        Island::Tray,
+    ];
     /// The pill and the apps are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
         matches!(self, Island::Pill | Island::Apps | Island::Status)
@@ -300,6 +314,8 @@ pub struct Games {
 pub struct Feeds {
     pub github: String,
     pub calendars: Vec<String>,
+    /// Calendars that are or are not used for deadlines, where someone chose. The rest goes by the address.
+    pub deadlines: BTreeMap<String, bool>,
     pub clipboard: bool,
 }
 
@@ -411,7 +427,12 @@ impl Default for Games {
 }
 impl Default for Feeds {
     fn default() -> Self {
-        Self { github: String::new(), calendars: vec![], clipboard: true }
+        Self { github: String::new(), calendars: vec![], deadlines: BTreeMap::new(), clipboard: true }
+    }
+}
+impl Feeds {
+    pub fn has_deadlines(&self, url: &str) -> bool {
+        self.deadlines.get(url).copied().unwrap_or_else(|| crate::deadlines::is_canvas(url))
     }
 }
 
