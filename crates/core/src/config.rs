@@ -176,6 +176,8 @@ pub struct General {
     pub win_key: bool,
     pub alt_tab: bool,
     pub media_keys: bool,
+    /// Scrolling up over the bar makes it quieter, for touchpads that scroll the other way round.
+    pub volume_reversed: bool,
     /// Win+V opens our list of copied things.
     pub clips_key: bool,
     pub clock: Clock,
@@ -345,6 +347,7 @@ impl Default for General {
             win_key: true,
             alt_tab: true,
             media_keys: true,
+            volume_reversed: false,
             clips_key: true,
             clock: Clock::Auto,
             week_starts_monday: true,
