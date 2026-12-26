@@ -1323,6 +1323,9 @@ impl App {
         self.cancel(Tick::Switcher);
         self.st.switch.clear();
         self.switch_all.clear();
+        if self.panel() == Some(&What::Switcher) {
+            self.close(false);
+        }
     }
     fn switch_key(&mut self, k: VIRTUAL_KEY) {
         let filter = !self.st.draft(Field::Filter).is_empty();
