@@ -44,27 +44,22 @@ jobs:
           $env:SMOOTH_HOME="$env:TEMP\h"; mkdir $env:SMOOTH_HOME -Force | Out-Null
           function crop($n){ $i=New-Object System.Drawing.Bitmap 760,1080; $q=[System.Drawing.Graphics]::FromImage($i); $q.CopyFromScreen(300,0,0,0,$i.Size); $s=New-Object IO.MemoryStream; $i.Save($s,[System.Drawing.Imaging.ImageFormat]::Png); "IMG $n " + [Convert]::ToBase64String($s.ToArray()) }
           function wheel($n,$d,$t){ $r=find @($n); if($r){ [M]::SetCursorPos([int]($r.X+$r.Width/2),[int]($r.Y-60))|Out-Null; Start-Sleep -Milliseconds 300; for($k=0;$k -lt $t;$k++){ [M]::mouse_event(0x800,0,0,$d,[UIntPtr]::Zero); Start-Sleep -Milliseconds 150 }; Start-Sleep 1 } else { "MISSING $n" } }
-          $t=[int64](([DateTime]::Today-[DateTime]'1970-01-01').TotalSeconds)+46800
-          $ev=0,1 | ForEach-Object { $off=$_*31*86400; 1..(8-6*$_) } | ForEach-Object { "{`"title`":`"Training unit $_ with a rather long name to fill the line`",`"start`":$($t+60*$_)}" }
-          "[$($ev -join ',')]" | Set-Content -Encoding ascii "$env:SMOOTH_HOME\events.json"
-          "[general]`nwelcomed = true`nupdates = false`nsize = `"larger`"`n[look]`ntheme = `"dark`"" | Set-Content -Encoding ascii "$env:SMOOTH_HOME\config.toml"
-          $env:SMOOTH_DEMO='1'
-          $p=Start-Process target\release\smooth.exe -PassThru; Start-Sleep 9
-          press 'Home, *'; crop 'd0'
-          press 'Whole month'; crop 'd1'
-          function at($n){ "AT $n arrows $(find @('Later')) add $(find @('Add to*'))" }
-          at 'open'
-          foreach($k in 1..5){ wheel 'Add to today*' -120 1; at "down$k"; crop "g$k" }
-          press '*25*'; at 'other-day'; crop 'h1'; press 'Today'; at 'today'
-          foreach($k in 1..5){ wheel 'Add to today*' 120 1; at "up$k" }
-          $r=find @('Add to today*'); [M]::SetCursorPos([int]($r.X+200),[int]($r.Y-60))|Out-Null; Start-Sleep 1
-          [M]::mouse_event(0x800,0,0,-120,[UIntPtr]::Zero)
-          foreach($k in 1..6){ crop "z$k" }
-          wheel 'Add to today*' 120 3
-          "AT start $(find @('Later')) $(find @('Add to*'))"
-          foreach($k in 1..5){ press 'Later'; "AT later$k $(find @('Later')) $(find @('Add to*'))"; if($k -eq 1){ crop 'm1' } }
-          crop 'm5'; press 'Today'; "AT today $(find @('Later')) $(find @('Add to*'))"
-          press 'Add to today*'; [System.Windows.Forms.SendKeys]::SendWait('lunch 9:00{ENTER}'); Start-Sleep 2; crop 'd4'
-          names
+          function say($n){ "AT $n"; names }
+          $c="$env:SMOOTH_HOME\calendars"; mkdir $c -Force | Out-Null
+          function ev($u,$h,$n){ $d=(Get-Date).ToUniversalTime().AddHours($h).ToString("yyyyMMdd'T'HHmmss'Z'"); "BEGIN:VEVENT`r`nUID:$u`r`nDTSTART:$d`r`nDTEND:$d`r`nSUMMARY:$n`r`nEND:VEVENT`r`n" }
+          ("BEGIN:VCALENDAR`r`n"+(ev 'event-assignment-1' 9 'Structures coursework [12345.202610]')+(ev 'event-assignment-2' 50 'Peer assessment [12345.202610]')+(ev 'event-assignment-3' 300 'Conceptual design report with a long name [12345.202610]')+(ev 'event-calendar-event-4' 20 'Lecture that is no deadline')+"END:VCALENDAR`r`n") | Set-Content -Encoding ascii "$c\a49459d331c52a09.ics"
+          ("BEGIN:VCALENDAR`r`n"+(ev 'x' 30 'Outlook meeting')+"END:VCALENDAR`r`n") | Set-Content -Encoding ascii "$c\8848f3945d67a2d7.ics"
+          $day=Get-Date; "[{`"text`":`"Buy a new notebook`",`"done`":false,`"day`":{`"y`":$($day.Year),`"m`":$($day.Month),`"d`":$($day.Day)}}]" | Set-Content -Encoding ascii "$env:SMOOTH_HOME\todos.json"
+          "[general]`nwelcomed = true`nupdates = false`nsize = `"larger`"`n[look]`ntheme = `"dark`"`n[bar]`norder = [`"status`", `"pill`", `"apps`", `"deadlines`"]`n[feeds]`ncalendars = [`"https://canvas.invalid/feeds/calendars/user_test.ics`", `"https://other.invalid/calendar.ics`"]" | Set-Content -Encoding ascii "$env:SMOOTH_HOME\config.toml"
+          $p=Start-Process target\release\smooth.exe -PassThru; Start-Sleep 14
+          function crop2($n){ $i=New-Object System.Drawing.Bitmap 1500,1080; $q=[System.Drawing.Graphics]::FromImage($i); $q.CopyFromScreen(210,0,0,0,$i.Size); $j=New-Object System.Drawing.Bitmap $i,1125,810; $s=New-Object IO.MemoryStream; $j.Save($s,[System.Drawing.Imaging.ImageFormat]::Png); "IMG $n " + [Convert]::ToBase64String($s.ToArray()) }
+          press 'Deadlines'; crop2 'e1'; say 'list'
+          press 'Also in the to-do list'; press 'Add a deadline*'; [System.Windows.Forms.SendKeys]::SendWait('lab report 15 Jan 17:00{ENTER}'); Start-Sleep 2; crop2 'e2'; esc; esc
+          press 'Home, *'; press 'To do*'; crop2 'e3'; say 'todo'
+          press 'Also a deadline'; crop2 'e4'; [System.Windows.Forms.SendKeys]::SendWait('friday{ENTER}'); Start-Sleep 2; crop2 'e5'
+          press 'Structures coursework'; Start-Sleep 1; esc; esc
+          press 'Deadlines'; crop2 'e6'; say 'after'; esc
+          press 'Home, *'; press 'Smooth settings'; press 'Weather and accounts'; crop2 'e7'; say 'settings'
+          Get-Content "$env:SMOOTH_HOME\todos.json"
           if(Test-Path "$env:SMOOTH_HOME\crash.txt"){ "CRASH"; Get-Content "$env:SMOOTH_HOME\crash.txt" }
           exit 0
