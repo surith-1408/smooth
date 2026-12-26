@@ -495,6 +495,13 @@ impl App {
         }
         let wanted: Vec<String> = self.st.wanted.borrow_mut().drain().collect();
         self.take_off();
+        if let Some((i, (n, slot))) = self.st.agenda_seek.take().and_then(|i| Some((i, self.front()?))) {
+            let r = crate::views::home::event_at(&self.st, i);
+            let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
+                let what = s.what.clone();
+                s.page.show_low(cx, &what, r)
+            });
+        }
         if std::mem::take(&mut self.reveal) {
             if let Some((n, slot)) = self.front() {
                 let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
@@ -1813,7 +1820,7 @@ impl App {
             What::Clips => self.open_clips(),
             What::Home => {
                 self.st.day = self.st.today();
-                (self.st.agenda_from, self.st.agenda_more) = (0, 0);
+                self.st.agenda_more = 0.0;
                 self.st.now = util::local_now();
             }
             What::Quick(q) => {
@@ -2217,7 +2224,7 @@ impl App {
         }
         if was.general.size != now.general.size || was.bar.edge != now.bar.edge || was.bar.all_screens != now.bar.all_screens {
             let open = self.shown.panel.clone();
-            let down = self.screens.iter().find_map(|s| s.surface(Slot::Sheet)).map_or(0.0, |s| s.page.scrolled());
+            let down = self.screens.iter().find_map(|s| s.surface(Slot::Sheet)).map_or((0.0, 0.0), |s| s.page.scrolled());
             self.start_over();
             // Stay in the settings while trying things out.
             if let Some(p) = open {

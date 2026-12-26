@@ -299,12 +299,19 @@ impl Glass {
         v.StartAnimation(h!("Offset"), &x)
     }
 
-    /// Tie content to the upper edge as it is right now, for a panel that changes its height while someone uses it:
-    /// everything goes along with the glass instead of being at the end at once.
-    pub fn hang(&self, v: &ContainerVisual, w: f32) -> Result<()> {
-        let x = self.gfx.compositor.CreateExpressionAnimationWithExpression(&HSTRING::from(format!("Vector3(g.px - {w} * g.ax, g.py - g.h * g.ay, 0)")))?;
+    /// Tie content of height `h` to an edge as it is right now, for a panel that changes its height while someone uses
+    /// it: everything goes along with the glass instead of being at the end at once.
+    pub fn hang(&self, v: &ContainerVisual, (w, h): (f32, f32), low: bool) -> Result<()> {
+        let y = if low { format!("g.py - g.h * g.ay + g.h - {h}") } else { "g.py - g.h * g.ay".to_string() };
+        let x = self.gfx.compositor.CreateExpressionAnimationWithExpression(&HSTRING::from(format!("Vector3(g.px - {w} * g.ax, {y}, 0)")))?;
         x.SetReferenceParameter(h!("g"), &self.props)?;
         v.StartAnimation(h!("Offset"), &x)
+    }
+    /// Keep something `w` wide as tall as the glass is right now, less `less`.
+    pub fn stretch(&self, v: &ContainerVisual, w: f32, less: f32) -> Result<()> {
+        let x = self.gfx.compositor.CreateExpressionAnimationWithExpression(&HSTRING::from(format!("Vector2({w}, Max(0, g.h - {less}))")))?;
+        x.SetReferenceParameter(h!("g"), &self.props)?;
+        v.StartAnimation(h!("Size"), &x)
     }
 
     fn numbers(&self, s: Shape) -> [f32; 5] {

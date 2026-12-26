@@ -146,7 +146,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
             ui.field(a.cut_bottom(40.0), Field::Due, tr("Add a deadline: report 15 Jan 17:00"), Some(g::ADD), 13.0);
             a.cut_bottom(8.0);
             if all.is_empty() {
-                ui.empty(a, g::FLAG, tr("Nothing due"), tr("Assignments from Canvas come here by themselves"));
+                ui.empty(a, g::FLAG, tr("Nothing due"), &sources(st));
             } else {
                 ui.out.body = Some((a, all.len() as f32 * DUE));
             }
@@ -387,6 +387,17 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
             c.dim,
         );
     }
+}
+
+/// Where deadlines come from by themselves.
+fn sources(st: &State) -> String {
+    let feeds = &st.cfg.feeds;
+    let mut names: Vec<String> = feeds.calendars.iter().filter(|u| feeds.has_deadlines(u)).map(|u| deadlines::source(u)).collect();
+    names.sort();
+    names.dedup();
+    let Some(last) = names.pop() else { return tr("Add one below, or choose a calendar in settings").into() };
+    let all = if names.is_empty() { last } else { format!("{} {} {last}", names.join(", "), tr("and")) };
+    tr("Deadlines from {} show up here").replace("{}", &all)
 }
 
 /// A small switch that puts something on another list as well.

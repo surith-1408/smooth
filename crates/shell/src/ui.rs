@@ -161,8 +161,12 @@ pub struct Out {
     pub spots: Vec<Spot>,
     /// Where the scrolled part goes and how tall it is.
     pub body: Option<(Rect, f32)>,
-    /// A short list in the still part that the wheel moves by whole rows.
+    /// A second scrolled part below the first, like the calendar in Home.
+    pub low: Option<(Rect, f32)>,
+    /// Where the wheel moves that one.
     pub rolls: Option<Rect>,
+    /// What stays at the lower edge while the panel changes its height.
+    pub foot: Option<Rect>,
     pub caret: Option<Rect>,
     /// The selection frame; it glides between places.
     pub ring: Option<(Rect, f32)>,

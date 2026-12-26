@@ -252,6 +252,18 @@ pub fn draw(ui: &mut Ui, w: &What) {
 }
 
 /// The scrolled part, if `draw` declared one. The area is as wide as the window onto it.
+/// The second scrolled part.
+pub fn low(ui: &mut Ui, w: &What) {
+    if *w == What::Home {
+        home::low(ui);
+    }
+}
+/// What stays at the lower edge, at `r` on the page.
+pub fn foot(ui: &mut Ui, w: &What, r: smooth_core::Rect) {
+    if *w == What::Home {
+        home::foot(ui, r);
+    }
+}
 pub fn body(ui: &mut Ui, w: &What) {
     match w {
         What::Home => home::body(ui),
