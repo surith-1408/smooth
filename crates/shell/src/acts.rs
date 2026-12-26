@@ -1,7 +1,7 @@
 //! Doing what was asked for.
 use crate::app::{App, Tick};
 use crate::jobs;
-use crate::overlay::{moves, Slot};
+use crate::overlay::{moves, panel_owner, Slot};
 use crate::state::*;
 use crate::surface::{Poke, STEP};
 use crate::views::topic;
@@ -45,7 +45,7 @@ impl App {
             Act::None | Act::Slide(_) => {}
             Act::Open(What::Menu(m)) => {
                 // A menu of the bar has nothing to do with the panel that is open next to it.
-                if matches!(at.slot, Slot::Bar(i) if self.shown.panel.as_ref().is_some_and(|p| p.island() != Some(i))) {
+                if matches!(at.slot, Slot::Bar(i) if self.shown.panel.as_ref().is_some_and(|p| p.island(&self.st) != Some(i))) {
                     self.close(false);
                 }
                 self.open_menu(What::Menu(m), at.monitor, at.x, at.y)
@@ -63,13 +63,14 @@ impl App {
                 if self.is_open(&w, at.monitor) && here && !self.soft {
                     self.close(true)
                 } else {
-                    let from = matches!(w, What::Start | What::Widget(Island::Apps)).then_some(at.from);
+                    let floats = self.st.cfg.bar.floating_panels && panel_owner(&w).is_some();
+                    let from = (floats || matches!(w, What::Start | What::Widget(Island::Apps))).then_some(at.from);
                     self.open_on(w, Some(at.monitor), from, on)
                 }
             }
             Act::Close => self.close(true),
 
-            Act::App(id) => self.app(&id),
+            Act::App(id) => self.app(&id, at.monitor),
             Act::Windows(id) => self.open(What::Windows(id), Some(at.monitor), Some(at.from)),
             Act::Launch(id) => self.launch(id, false),
             Act::Admin(id) => self.launch(id, true),
@@ -113,7 +114,7 @@ impl App {
                 c.bar.icons.remove(&id);
             }),
             Act::CloseApp(id) => {
-                for h in self.windows_of(&id) {
+                for h in self.windows_of(&id, at.monitor) {
                     wins::close(h);
                 }
             }
@@ -316,6 +317,11 @@ impl App {
                 let _ = self.to.audio.send(audio::Cmd::Device(id));
                 self.dirty |= topic::SOUND;
             }
+            Act::Mixer => {
+                self.st.mixer ^= true;
+                let _ = self.to.audio.send(audio::Cmd::Watch(self.st.mixer));
+                self.dirty |= topic::SOUND;
+            }
             Act::Mute => {
                 self.st.sound.muted ^= true;
                 let _ = self.to.audio.send(audio::Cmd::ToggleMute);
@@ -429,12 +435,12 @@ impl App {
         }
     }
 
-    fn windows_of(&self, id: &str) -> Vec<isize> {
-        self.st.tasks.iter().find(|t| t.id == id).map(|t| t.windows.clone()).unwrap_or_default()
+    fn windows_of(&self, id: &str, monitor: isize) -> Vec<isize> {
+        self.st.windows_on(id, monitor).iter().map(|w| w.hwnd).collect()
     }
     /// A click on an app: start it, bring it forward, put it away, or go to its next window.
-    fn app(&mut self, id: &str) {
-        let w = self.windows_of(id);
+    fn app(&mut self, id: &str, monitor: isize) {
+        let w = self.windows_of(id, monitor);
         let front = w.iter().position(|h| *h == self.st.active);
         let away = front.is_some_and(|i| self.st.wins.iter().any(|x| x.hwnd == w[i] && x.minimized));
         let Some(first) = w.first().copied() else {
@@ -473,7 +479,9 @@ impl App {
     }
     /// A click on something an app said: bring it forward. Unlike a click on its icon, this never puts it away.
     fn show(&mut self, id: &str) {
-        let Some(w) = smooth_core::tasks::to_show(&self.windows_of(id), self.st.active) else {
+        // On whatever screen it is.
+        let all: Vec<isize> = self.st.wins.iter().filter(|w| self.st.owner.get(&w.hwnd).is_some_and(|o| o == id)).map(|w| w.hwnd).collect();
+        let Some(w) = smooth_core::tasks::to_show(&all, self.st.active) else {
             return self.launch(id.to_string(), false);
         };
         self.close(false);
@@ -511,7 +519,8 @@ impl App {
         if let (Some(t), Some(screen)) = (self.st.tray.get(i).cloned(), self.screen(at.monitor)) {
             let x = screen.m.x + (at.x * screen.scale).round() as i32;
             let y = screen.m.y + (at.y * screen.scale).round() as i32;
-            if c == tray::Click::Right && self.panel() == Some(&What::Quick(Quick::Main)) {
+            // Some programs open their menu with the left button too.
+            if c == tray::Click::Right || self.shown.panel.is_none() {
                 self.begin_tray_menu(screen.input, t.hwnd, tray::owner_pid(&t));
             }
             tray::click(&t, c, x, y);

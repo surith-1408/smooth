@@ -198,6 +198,13 @@ impl Body {
         a.SetDuration(smooth_compose::glass::span(Duration::from_millis(900)))?;
         self.thumb.StartAnimation(h!("Opacity"), &a)
     }
+    /// Begin where the page before this one had got to.
+    fn resume(&mut self, cx: &Cx, w: &What, at: f32) -> Result<()> {
+        self.scroll = at.clamp(0.0, self.limit());
+        self.paint(cx, w, false)?;
+        glide(&self.scroller, 0.0, -(self.scroll * cx.scale).round(), None)?;
+        self.mark(cx.scale, None)
+    }
 }
 
 /// A sprite on screen. A picture has two parts: the outer one glides to its place and grows under
@@ -740,10 +747,7 @@ impl Page {
     }
     pub fn resume(&mut self, cx: &Cx, w: &What, at: f32) -> Result<()> {
         let Some(b) = self.body.as_mut().filter(|b| b.scroll != at.min(b.limit())) else { return Ok(()) };
-        b.scroll = at.clamp(0.0, b.limit());
-        b.paint(cx, w, false)?;
-        glide(&b.scroller, 0.0, -(b.scroll * cx.scale).round(), None)?;
-        b.mark(cx.scale, None)
+        b.resume(cx, w, at)
     }
     /// Returns whether there was anything to scroll. The pointer may be anywhere on the page.
     pub fn scroll(&mut self, cx: &Cx, w: &What, by: f32) -> Result<bool> {

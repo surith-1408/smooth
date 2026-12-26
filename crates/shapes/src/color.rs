@@ -111,7 +111,8 @@ pub fn calm(c: Color) -> Color {
     let (h, s, l) = c.hsl();
     readable(Color::from_hsl(h, (s * 0.75).clamp(0.4, 0.6), l.clamp(0.6, 0.7)))
 }
-fn readable(mut out: Color) -> Color {
+/// Same colour, only lighter where it would be lost on dark glass. A grey one stays grey.
+pub fn readable(mut out: Color) -> Color {
     // Blues and violets look darker than their lightness says.
     for _ in 0..8 {
         if out.contrast(rgb(0x131318)) >= 5.0 {
@@ -228,6 +229,13 @@ mod tests {
             let (h, s, l) = rgb(c).hsl();
             assert_eq!(Color::from_hsl(h, s, l).hex(), rgb(c).hex());
         }
+    }
+    #[test]
+    fn a_dull_colour_becomes_readable_and_keeps_its_hue() {
+        let c = readable(rgb(0x7b797d));
+        assert!(c.contrast(rgb(0x131318)) >= 5.0);
+        assert!(c.hsl().1 < 0.1, "grey stays grey");
+        assert_eq!(readable(Color::WHITE), Color::WHITE);
     }
     #[test]
     fn accent_follows_the_image() {
