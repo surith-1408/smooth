@@ -50,7 +50,9 @@ jobs:
           ("BEGIN:VCALENDAR`r`n"+(ev 'event-assignment-1' 9 'Structures coursework [12345.202610]')+(ev 'event-assignment-2' 50 'Peer assessment [12345.202610]')+(ev 'event-assignment-3' 300 'Conceptual design report with a long name [12345.202610]')+(ev 'event-calendar-event-4' 20 'Lecture that is no deadline')+"END:VCALENDAR`r`n") | Set-Content -Encoding ascii "$c\a49459d331c52a09.ics"
           ("BEGIN:VCALENDAR`r`n"+(ev 'x' 30 'Outlook meeting')+"END:VCALENDAR`r`n") | Set-Content -Encoding ascii "$c\8848f3945d67a2d7.ics"
           $day=Get-Date; "[{`"text`":`"Buy a new notebook`",`"done`":false,`"day`":{`"y`":$($day.Year),`"m`":$($day.Month),`"d`":$($day.Day)}}]" | Set-Content -Encoding ascii "$env:SMOOTH_HOME\todos.json"
-          "[general]`nwelcomed = true`nupdates = false`nsize = `"larger`"`n[look]`ntheme = `"dark`"`n[bar]`norder = [`"status`", `"pill`", `"apps`", `"deadlines`"]`n[feeds]`ncalendars = [`"https://canvas.invalid/feeds/calendars/user_test.ics`", `"https://other.invalid/calendar.ics`"]" | Set-Content -Encoding ascii "$env:SMOOTH_HOME\config.toml"
+          function ai($s,$k){ "[{`"name`":`"Claude`",`"windows`":[{`"used`":$s,`"minutes`":300},{`"used`":$k,`"minutes`":10080}]}]" | Set-Content -Encoding ascii "$env:TEMP\ai.json" }
+          ai 30 60
+          "[general]`nwelcomed = true`nupdates = false`nsize = `"larger`"`n[look]`ntheme = `"dark`"`n[bar]`norder = [`"status`", `"pill`", `"apps`", `"deadlines`", `"ai`"]`n[ai]`nclaude = false`ncodex = false`nt3 = false`nsources = ['$env:TEMP\ai.json']`n[feeds]`ncalendars = [`"https://canvas.invalid/feeds/calendars/user_test.ics`", `"https://other.invalid/calendar.ics`"]" | Set-Content -Encoding ascii "$env:SMOOTH_HOME\config.toml"
           $t=[int64](([DateTime]::Today-[DateTime]'1970-01-01').TotalSeconds)+46800
           $ev=1..8 | ForEach-Object { "{`"title`":`"Training unit $_ with a rather long name`",`"start`":$($t+1800*$_)}" }
           "[$($ev -join ',')]" | Set-Content -Encoding ascii "$env:SMOOTH_HOME\events.json"
@@ -85,21 +87,10 @@ jobs:
           function roll($x,$y,$d,$t){ [M]::SetCursorPos($x,$y)|Out-Null; [M]::mouse_event(1,1,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 300; for($k=0;$k -lt $t;$k++){ [M]::mouse_event(0x800,0,0,$d,[UIntPtr]::Zero); Start-Sleep -Milliseconds 120 }; Start-Sleep 1 }
           function down($v){ [K]::keybd_event($v,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 80 }
           function up($v){ [K]::keybd_event($v,0,2,[UIntPtr]::Zero); Start-Sleep -Milliseconds 80 }
-          away; shot 'a0'
-          press 'Home, *'; left1 'a1'; roll 320 940 -120 6; left1 'a2'; roll 320 940 120 12; left1 'a3'; press 'Sunday, December 27'; left1 'a4'
-          press 'Smooth settings'; press 'Bar'; roll 1200 600 -120 6; crop2 'a5'
-          $r=find @('Reverse volume scrolling'); "TOGGLE $r"
-          press 'Reverse volume scrolling'; crop2 'a6'; Start-Sleep 2; Get-Content "$env:SMOOTH_HOME\config.toml" | Select-String volume
-          press 'General'; crop2 'a7'; press 'AI limits'; crop2 'a8'; esc; esc; away
-          function vol($n,$d){ over 'First song*'; foreach($q in 1..6){ [M]::mouse_event(0x800,0,0,$d,[UIntPtr]::Zero); Start-Sleep -Milliseconds 60 }; Start-Sleep -Milliseconds 400; low $n; names | Select-String '^NAME (Quick settings|Pill|Volume)'; Start-Sleep 2 }
-          vol 'b1' 120; vol 'b2' -120; away
-          Start-Process notepad; Start-Sleep 5; Start-Process cmd; Start-Sleep 4; Start-Process msinfo32; Start-Sleep 5
-          down 0x12; down 9; up 9; Start-Sleep 2; state 'open'; up 0x12; Start-Sleep 1; state 'let go'; all 'b3'
-          down 0x12; down 9; up 9; up 0x12; Start-Sleep 2; state 'quick'; all 'b4'
-          down 0x12; down 9; up 9; Start-Sleep 1; down 0x1B; up 0x1B; Start-Sleep 1; state 'escape'; up 0x12; Start-Sleep 1; state 'after escape'
-          down 0x12; down 9; up 9; Start-Sleep 1; press 'Close System Information'; state 'closed one'; all 'b5'; up 0x12; Start-Sleep 1; state 'end'; all 'b6'
-          down 0x5B; down 0x4E; up 0x4E; up 0x5B; Start-Sleep 2; all 'b7'; esc; esc
-          Stop-Process -Id $a.Id,$b.Id -Force; Start-Sleep 5; away; shot 'c1'; cost 'idle, no music' $p; Start-Sleep 5; cost 'idle again' $p
+          function near($n){ $r=find @('AI limits*'); "RING $r"; $i=New-Object System.Drawing.Bitmap 200,60; $q=[System.Drawing.Graphics]::FromImage($i); $q.CopyFromScreen([int]($r.X+$r.Width/2-100),[int]($r.Y+$r.Height/2-30),0,0,$i.Size); $s=New-Object IO.MemoryStream; $i.Save($s,[System.Drawing.Imaging.ImageFormat]::Png); "IMG $n " + [Convert]::ToBase64String($s.ToArray()) }
+          away; shot 'a0'; near 'r1'; over 'AI limits*'; crop2 'a1'; press 'AI limits*'; Start-Sleep 2; crop2 'a2'
+          press 'Settings'; Start-Sleep 2; roll 1200 600 -120 12; crop2 'a3'; press 'Numbers'; Start-Sleep 1; roll 1200 600 -120 12; crop2 'a4'; say 'ai page'; esc; esc; away; shot 'a5'; near 'r2'
+          ai 86 97; Start-Sleep 70; near 'r3'
           "RUNNING $(-not $p.HasExited)"
           if(Test-Path "$env:SMOOTH_HOME\crash.txt"){ "CRASH"; Get-Content "$env:SMOOTH_HOME\crash.txt" }
           exit 0
