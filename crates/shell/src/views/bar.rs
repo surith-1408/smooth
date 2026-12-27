@@ -160,11 +160,12 @@ const RINGS: f32 = 24.0;
 /// The limits of an account: the week outside and quiet, the session inside it in colour.
 fn rings(f: &mut Flow, st: &State, p: &Plan) {
     let (c, all) = (f.c, p.rings(utc(st)));
+    let faded = if p.stale(utc(st)) { 0.35 } else { 1.0 };
     f.add(RINGS, |ui, r| {
         for (i, w) in all.iter().enumerate() {
             let v = w.used / 100.0;
             let quiet = i == 0 && all.len() > 1 && v <= 0.8;
-            ui.p.ring(r.cx(), r.cy(), 10.5 - 4.4 * i as f32, 2.8, st.cfg.ai.shown(v), if quiet { c.dim } else { load_color(&c, v) }, load_track(&c, v));
+            ui.p.ring(r.cx(), r.cy(), 10.5 - 4.4 * i as f32, 2.8, st.cfg.ai.shown(v), if quiet { c.dim } else { load_color(&c, v) }.alpha(faded), load_track(&c, v));
         }
     });
 }

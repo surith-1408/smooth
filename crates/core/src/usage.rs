@@ -83,6 +83,10 @@ impl Plan {
             Number::Week => from.min_by_key(|w| (w.length - 7 * DAY).abs()),
         }
     }
+    /// Whether the numbers are so old that a whole session has gone by since: they may say little about now.
+    pub fn stale(&self, now: i64) -> bool {
+        now - self.seen >= 5 * 3600
+    }
     /// The limits that get a ring, the outer one first: the week around the session. One ring when there is only one of them.
     pub fn rings(&self, now: i64) -> Vec<Window> {
         let mut both: Vec<_> = [Number::Week, Number::Session].into_iter().filter_map(|n| self.main(n, now)).collect();
@@ -338,6 +342,7 @@ mod tests {
         assert_eq!((used(&p, 0), used(&p, 1000)), (vec![58.0, 34.0], vec![58.0, 0.0]));
         assert_eq!(used(&plan(vec![win(34.0, 0, 18000)]), 0), [34.0]);
         assert!(plan(vec![]).rings(0).is_empty());
+        assert_eq!((p.stale(17_999), p.stale(18_000)), (false, true));
     }
     #[test]
     fn an_older_reading_can_know_when_it_starts_over() {
