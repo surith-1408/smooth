@@ -88,9 +88,11 @@ jobs:
           function down($v){ [K]::keybd_event($v,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 80 }
           function up($v){ [K]::keybd_event($v,0,2,[UIntPtr]::Zero); Start-Sleep -Milliseconds 80 }
           function near($n){ $r=find @('AI limits*'); "RING $r"; $i=New-Object System.Drawing.Bitmap 200,60; $q=[System.Drawing.Graphics]::FromImage($i); $q.CopyFromScreen([int]($r.X+$r.Width/2-100),[int]($r.Y+$r.Height/2-30),0,0,$i.Size); $s=New-Object IO.MemoryStream; $i.Save($s,[System.Drawing.Imaging.ImageFormat]::Png); "IMG $n " + [Convert]::ToBase64String($s.ToArray()) }
-          away; shot 'a0'; near 'r1'; over 'AI limits*'; crop2 'a1'; press 'AI limits*'; Start-Sleep 2; crop2 'a2'
-          press 'Settings'; Start-Sleep 2; roll 1200 600 -120 12; crop2 'a3'; press 'Numbers'; Start-Sleep 1; roll 1200 600 -120 12; crop2 'a4'; say 'ai page'; esc; esc; away; shot 'a5'; near 'r2'
-          ai 86 97; Start-Sleep 70; near 'r3'
+          function right1($n){ $i=New-Object System.Drawing.Bitmap 1300,1080; $q=[System.Drawing.Graphics]::FromImage($i); $q.CopyFromScreen(620,0,0,0,$i.Size); $s=New-Object IO.MemoryStream; $i.Save($s,[System.Drawing.Imaging.ImageFormat]::Png); "IMG $n " + [Convert]::ToBase64String($s.ToArray()) }
+          away; $r=find @('AI limits*'); $x=[int]($r.X+$r.Width/2); $y=[int]($r.Y+$r.Height/2); "RING $x $y"
+          over 'AI limits*'; say 'hover'; click $x $y; Start-Sleep 2; say 'clicked'; right1 'a1'; esc; away; Start-Sleep 1
+          click $x $y; Start-Sleep 2; say 'clicked without hover'; right1 'a2'
+          press 'Settings'; Start-Sleep 2; roll 1200 600 -120 12; right1 'a3'; press 'Numbers'; Start-Sleep 1; roll 1200 600 -120 12; right1 'a4'; esc; esc; away; near 'r2'
           "RUNNING $(-not $p.HasExited)"
           if(Test-Path "$env:SMOOTH_HOME\crash.txt"){ "CRASH"; Get-Content "$env:SMOOTH_HOME\crash.txt" }
           exit 0
