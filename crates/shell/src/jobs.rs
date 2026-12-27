@@ -495,12 +495,23 @@ fn fetched(url: &str) -> String {
     text
 }
 type Dated = (std::time::SystemTime, PathBuf);
-/// In the folder of the Claude app: there is one for each edition of it.
+/// In the folder of the Claude app: there is one for each edition of it, including MSIX packages.
 fn claude_app_file() -> Option<Dated> {
-    const NAME: &str = "plan-usage-history.json";
     let dir = |v: &str| std::env::var_os(v).map(PathBuf::from);
-    let editions = std::fs::read_dir(dir("LOCALAPPDATA")?.join("Claude-Data")).into_iter().flatten().flatten().map(|e| e.path());
-    let files = editions.chain(dir("APPDATA").map(|d| d.join("Claude"))).map(|d| d.join(NAME));
+    claude_app_file_in(dir("LOCALAPPDATA").as_deref(), dir("APPDATA").as_deref())
+}
+fn claude_app_file_in(local: Option<&std::path::Path>, roaming: Option<&std::path::Path>) -> Option<Dated> {
+    const NAME: &str = "plan-usage-history.json";
+    let editions = local.into_iter().flat_map(|d| std::fs::read_dir(d.join("Claude-Data")).into_iter().flatten().flatten().map(|e| e.path()));
+    let msix = local.into_iter().flat_map(|d| {
+        std::fs::read_dir(d.join("Packages"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().to_ascii_lowercase().starts_with("claude_"))
+            .map(|e| e.path().join(r"LocalCache\Roaming\Claude"))
+    });
+    let files = editions.chain(msix).chain(roaming.map(|d| d.join("Claude"))).map(|d| d.join(NAME));
     files.filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f))).max_by_key(|f| f.0)
 }
 fn claude_app(f: Dated) -> Option<Plan> {
@@ -595,4 +606,35 @@ pub fn choose_icon(link: &Link, id: String) {
             link.send(Msg::ChosenIcon(id, p));
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn claude_app_file_finds_msix_and_picks_newest() {
+        let base = std::env::temp_dir().join(format!("smooth-claude-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let local = base.join("Local");
+        let roaming = base.join("Roaming");
+        let old = roaming.join("Claude");
+        let msix = local.join("Packages").join("Claude_pzs8sxrjxfjjc").join("LocalCache").join("Roaming").join("Claude");
+        let other = local.join("Packages").join("Other_abc").join("LocalCache").join("Roaming").join("Claude");
+        for d in [&old, &msix, &other] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        std::fs::write(old.join("plan-usage-history.json"), "{}").unwrap();
+        // Ensure a distinct newer timestamp for the MSIX file.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let expected = msix.join("plan-usage-history.json");
+        std::fs::write(&expected, "{}").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(other.join("plan-usage-history.json"), "{}").unwrap();
+
+        let found = claude_app_file_in(Some(&local), Some(&roaming)).map(|(_, p)| p);
+        assert_eq!(found, Some(expected));
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }
