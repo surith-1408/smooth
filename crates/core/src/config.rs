@@ -39,7 +39,7 @@ choice!(
     Count { Left, Used }
 );
 choice!(
-    /// How much of the AI limits the bar shows: only rings, one inside the other, or also words.
+    /// How much of the AI limits the bar shows: only rings, or also numbers and names.
     Detail { Rings, Numbers, Names }
 );
 choice!(

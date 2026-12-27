@@ -3,6 +3,11 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 1.2.1
+
+- The AI limits are two rings, one inside the other: the outer one is your week, the inner one the session. More than one account
+  stand next to each other. Point at them to read the numbers.
+
 ## 1.2.0
 
 Everything that is new in the original Smooth 0.6.0, and fixes for what people reported there.

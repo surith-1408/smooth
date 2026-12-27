@@ -441,6 +441,7 @@ On the bar = Na pasku
 In the panel = W panelu
 Hidden = Ukryte
 Which limit = Który limit
+The outer ring is the week, the inner one the session = Zewnętrzne kółko to tydzień, wewnętrzne to sesja
 The most used = Najbardziej zużyty
 Numbers and rings show = Liczby i kółka pokazują
 What is left = Ile zostało
