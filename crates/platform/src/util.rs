@@ -135,6 +135,11 @@ pub fn short_path(p: &std::path::Path) -> String {
     }
 }
 
+/// Whether decimals are written with a comma, as the region settings of Windows have it.
+pub fn decimal_comma() -> bool {
+    reg_text(HKEY_CURRENT_USER, r"Control Panel\International", "sDecimal").is_some_and(|d| d == ",")
+}
+
 /// Choices the user made in Windows that the shell follows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SystemLook {
@@ -142,24 +147,38 @@ pub struct SystemLook {
     pub transparency: bool,
     pub animations: bool,
     pub h24: bool,
-    pub polish: bool,
+    /// The language Windows is in, one of `i18n::locales`.
+    pub language: &'static str,
     /// The accent colour of Windows as `0xrrggbb`. Programs with moving wallpapers can keep it in step with the picture.
     pub accent: Option<u32>,
+}
+/// The language Windows shows itself in, such as `pl-PL`. The region is set on its own there and says nothing about it.
+fn ui_language() -> String {
+    language_name(unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() })
+}
+fn language_name(id: u16) -> String {
+    let mut name = [0u16; 85];
+    unsafe { windows::Win32::Globalization::LCIDToLocaleName(id as u32, Some(&mut name), 0) };
+    text(&name)
+}
+/// The languages of the keyboards the user can switch between.
+pub fn typed_languages() -> Vec<String> {
+    let mut all = [windows::Win32::UI::Input::KeyboardAndMouse::HKL::default(); 32];
+    let n = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayoutList(Some(&mut all)) };
+    all.iter().take(n.max(0) as usize).map(|k| language_name(k.0 as usize as u16)).collect()
 }
 pub fn system_look() -> SystemLook {
     const P: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
     unsafe {
         let mut anim = BOOL(1);
         let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut anim as *mut _ as _), Default::default());
-        let mut lang = [0u16; 85];
-        windows::Win32::Globalization::GetUserDefaultLocaleName(&mut lang);
         let h24 = reg_text(HKEY_CURRENT_USER, r"Control Panel\International", "sShortTime").is_none_or(|f| f.contains('H'));
         SystemLook {
             dark: reg_u32(HKEY_CURRENT_USER, P, "SystemUsesLightTheme") != Some(1),
             transparency: reg_u32(HKEY_CURRENT_USER, P, "EnableTransparency") != Some(0),
             animations: anim.as_bool(),
             h24,
-            polish: windows::Win32::Globalization::GetUserDefaultUILanguage() & 0x3ff == 0x15 || text(&lang).starts_with("pl"),
+            language: smooth_core::i18n::detect(&ui_language()),
             // Kept as 0xaabbggrr.
             accent: reg_u32(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\DWM", "AccentColor").map(|c| c.swap_bytes() >> 8),
         }
@@ -243,10 +262,17 @@ pub fn reveal(path: &str) {
     run("explorer.exe", &format!("/select,\"{path}\""), false);
 }
 
-/// Ask Windows for the right to bring a window forward. It is granted to whoever sent the last input.
-pub fn earn_foreground() {
+/// Bring a window to the front and give it the keyboard.
+pub fn foreground(w: HWND) {
     unsafe {
-        SendInput(&[INPUT { r#type: INPUT_MOUSE, ..Default::default() }], size_of::<INPUT>() as i32);
+        // Windows grants the right to do so to whoever sent the last input. While some games run it takes no input from
+        // programs; then only the way Alt+Tab goes is open.
+        let nothing = [INPUT { r#type: INPUT_MOUSE, ..Default::default() }];
+        if SendInput(&nothing, size_of::<INPUT>() as i32) == 1 {
+            let _ = SetForegroundWindow(w);
+        } else {
+            SwitchToThisWindow(w, true);
+        }
     }
 }
 
@@ -302,13 +328,50 @@ pub fn user_name() -> String {
 }
 
 pub mod session {
-    //! Lock, sleep, sign out, restart, shut down.
+    //! Lock, sleep, hibernate, sign out, restart, shut down.
+    use super::reg_u32;
     use windows::core::*;
     use windows::Win32::Foundation::*;
     use windows::Win32::Security::*;
     use windows::Win32::System::Power::*;
+    use windows::Win32::System::Registry::HKEY_LOCAL_MACHINE;
     use windows::Win32::System::Shutdown::*;
     use windows::Win32::System::Threading::*;
+
+    /// What the power menu of Windows has besides shutting down and restarting.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct Offer {
+        pub lock: bool,
+        pub sleep: bool,
+        pub hibernate: bool,
+    }
+    impl Default for Offer {
+        fn default() -> Self {
+            Self { lock: true, sleep: true, hibernate: false }
+        }
+    }
+    /// As chosen in the control panel under "Choose what the power buttons do". A rule of an organisation comes first,
+    /// and nothing is offered that the machine cannot do.
+    pub fn offer() -> Offer {
+        let mut can = SYSTEM_POWER_CAPABILITIES::default();
+        let known = unsafe { GetPwrCapabilities(&mut can) };
+        let chosen = |name: &str| {
+            let of = |path: &str| reg_u32(HKEY_LOCAL_MACHINE, path, name);
+            of(r"SOFTWARE\Policies\Microsoft\Windows\Explorer").or_else(|| of(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\FlyoutMenuSettings"))
+        };
+        let shown = |name: &str, usual: bool| chosen(name).map_or(usual, |v| v != 0);
+        let usual = Offer::default();
+        Offer {
+            lock: shown("ShowLockOption", usual.lock),
+            sleep: shown("ShowSleepOption", usual.sleep) && (!known || can.SystemS1 || can.SystemS2 || can.SystemS3 || can.AoAc),
+            hibernate: shown("ShowHibernateOption", usual.hibernate) && known && can.SystemS4 && can.HiberFilePresent,
+        }
+    }
+    /// Whether shutting down keeps the core of Windows in a file, so that it starts faster.
+    fn fast_startup() -> bool {
+        let of = |path: &str| reg_u32(HKEY_LOCAL_MACHINE, path, "HiberbootEnabled");
+        of(r"SOFTWARE\Policies\Microsoft\Windows\System").or_else(|| of(r"SYSTEM\CurrentControlSet\Control\Session Manager\Power")).is_none_or(|v| v != 0)
+    }
 
     pub fn lock() {
         unsafe {
@@ -336,6 +399,10 @@ pub mod session {
         let _ = allow();
         std::thread::spawn(|| unsafe { SetSuspendState(false, false, false) });
     }
+    pub fn hibernate() {
+        let _ = allow();
+        std::thread::spawn(|| unsafe { SetSuspendState(true, false, false) });
+    }
     pub fn restart() {
         let _ = allow();
         unsafe {
@@ -344,8 +411,10 @@ pub mod session {
     }
     pub fn shut_down() {
         let _ = allow();
+        // Without fast startup everything ends, as it does from the menu of Windows.
+        let how = if fast_startup() { EWX_POWEROFF | EWX_HYBRID_SHUTDOWN } else { EWX_POWEROFF };
         unsafe {
-            let _ = ExitWindowsEx(EWX_POWEROFF | EWX_HYBRID_SHUTDOWN, SHTDN_REASON_FLAG_PLANNED);
+            let _ = ExitWindowsEx(how, SHTDN_REASON_FLAG_PLANNED);
         }
     }
 }
@@ -362,6 +431,11 @@ pub fn give_back() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn knows_the_language_of_windows() {
+        let name = super::ui_language();
+        assert!(name.len() >= 2 && name.is_ascii(), "{name}");
+    }
     #[test]
     fn sums() {
         assert_eq!(super::sha256(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
