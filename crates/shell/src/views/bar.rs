@@ -11,6 +11,7 @@ use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::deadlines::{self, Left};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr, weekday_short};
+use smooth_core::usage::{Plan, Window};
 use smooth_core::{rect, Rect};
 
 /// With the space around it the bar is as high as the taskbar of Windows: 48.
@@ -104,9 +105,10 @@ fn detail(st: &State, i: Island) -> String {
         }),
         Island::Network => format!("{} {}, {} {}", tr("Download"), speed(s.down), tr("Upload"), speed(s.up)),
         Island::Ai => {
-            let all: Vec<_> = on_bar(st).map(|(p, w)| format!("{} {}", p.name, percent(st.cfg.ai.shown(w.used / 100.0)))).collect();
+            let one = |w: &Window| format!("{} {}", super::widgets::window_name(w), percent(st.cfg.ai.shown(w.used / 100.0)));
+            let all: Vec<_> = on_bar(st).map(|(p, _)| format!("{}: {}", p.name, p.rings(utc(st)).iter().map(one).collect::<Vec<_>>().join(", "))).collect();
             let what = if st.cfg.ai.count == Count::Left && !all.is_empty() { format!("{} ", tr("Left:")) } else { String::new() };
-            what + &all.join(", ")
+            what + &all.join("; ")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
         Island::Deadlines => next_due(st).map_or(tr("Nothing due").into(), |(t, due)| format!("{}, {}", t.text, until(due, st.now, true))),
@@ -153,8 +155,22 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
     }
 }
 
+/// How wide the rings of an account are.
+const RINGS: f32 = 24.0;
+/// The limits of an account: the week outside and quiet, the session inside it in colour.
+fn rings(f: &mut Flow, st: &State, p: &Plan) {
+    let (c, all) = (f.c, p.rings(utc(st)));
+    f.add(RINGS, |ui, r| {
+        for (i, w) in all.iter().enumerate() {
+            let v = w.used / 100.0;
+            let quiet = i == 0 && all.len() > 1 && v <= 0.8;
+            ui.p.ring(r.cx(), r.cy(), 10.5 - 4.4 * i as f32, 2.8, st.cfg.ai.shown(v), if quiet { c.dim } else { load_color(&c, v) }, load_track(&c, v));
+        }
+    });
+}
+
 /// The AI accounts on the bar, each with the limit that stands for it.
-fn on_bar(st: &State) -> impl Iterator<Item = (&smooth_core::usage::Plan, smooth_core::usage::Window)> {
+fn on_bar(st: &State) -> impl Iterator<Item = (&Plan, Window)> {
     let seats = smooth_core::usage::seats(&st.cfg.ai, &st.accounts);
     st.accounts.iter().zip(seats).filter(|x| x.1 == smooth_core::config::Seat::Bar).filter_map(|(p, _)| Some((p, p.main(st.cfg.ai.number, utc(st))?)))
 }
@@ -404,28 +420,24 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             let cfg = &st.cfg.ai;
             if cfg.detail == Detail::Rings && on_bar(st).next().is_some() {
                 // One small thing, quiet until a limit is nearly used up. The rest is a click away.
-                f.x = (f.h - 24.0) / 2.0;
-                f.add(24.0, |ui, r| {
-                    for (i, (_, w)) in on_bar(st).take(3).enumerate() {
-                        let v = w.used / 100.0;
-                        ui.p.ring(r.cx(), r.cy(), 10.6 - 3.7 * i as f32, 2.3, cfg.shown(v), if v > 0.8 { load_color(&c, v) } else { c.dim }, load_track(&c, v));
-                    }
-                });
-                f.x += (f.h - 24.0) / 2.0;
+                f.x = (f.h - RINGS) / 2.0;
+                for (i, (p, _)) in on_bar(st).take(3).enumerate() {
+                    f.gap(if i > 0 { 7.0 } else { 0.0 });
+                    rings(f, st, p);
+                }
+                f.x += (f.h - RINGS) / 2.0;
                 return;
             }
             for (p, w) in on_bar(st) {
-                let v = w.used / 100.0;
-                let shown = cfg.shown(v);
                 f.gap(if any { 12.0 } else { 0.0 });
                 any = true;
-                f.add(20.0, |ui, r| ui.p.ring(r.cx(), r.cy(), 8.5, 3.0, shown, load_color(&c, v), load_track(&c, v)));
+                rings(f, st, p);
                 f.gap(7.0);
                 if cfg.detail == Detail::Names {
                     f.text(&p.name, 12.5, 400, c.dim);
                     f.gap(5.0);
                 }
-                f.sized(&percent(shown), "88%", 13.0, 600, c.text);
+                f.sized(&percent(cfg.shown(w.used / 100.0)), "88%", 13.0, 600, c.text);
             }
             if !any {
                 f.icon(g::BOLT, 14.0, c.dim);
