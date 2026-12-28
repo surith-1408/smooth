@@ -61,7 +61,10 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
         Quick::Wifi | Quick::Bluetooth => 440.0,
         Quick::Tray => (PAD * 2.0 + 48.0 + tray(st).len().max(1) as f32 * 46.0).min(500.0),
         Quick::Sound => (PAD * 2.0 + 48.0 + 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)).min(620.0),
-        Quick::Power => PAD * 2.0 + 48.0 + if st.battery.is_some() { 76.0 } else { 0.0 } + if st.mode.is_some() { 28.0 + 40.0 + 12.0 } else { 0.0 } + 28.0 + st.plans.len() as f32 * 42.0 + 44.0,
+        Quick::Power => {
+            let above = if st.battery.is_some() { 76.0 } else { 0.0 } + if st.mode.is_some() { 28.0 + 40.0 + 12.0 } else { 0.0 };
+            PAD * 2.0 + 48.0 + above + 28.0 + (st.plans.len() as f32 * 42.0).min(260.0) + 44.0
+        }
     };
     (W, h.min(ctx.h - 24.0))
 }
@@ -414,12 +417,9 @@ fn power(ui: &mut Ui, mut a: Rect) {
         a.cut_top(12.0);
     }
     ui.text(tr("Plan"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
-    for p in &st.plans {
-        let r = a.cut_top(42.0).inset(0.0, 2.0);
-        choice(ui, r, &p.name, p.active, Act::Plan(p.id));
-    }
-    a.cut_top(8.0);
-    ui.button(a.cut_top(36.0), None, tr("Power settings"), Kind::Normal, Act::Url("ms-settings:powersleep".into()));
+    ui.button(a.cut_bottom(36.0), None, tr("Power settings"), Kind::Normal, Act::Url("ms-settings:powersleep".into()));
+    a.cut_bottom(8.0);
+    ui.out.body = Some((a, st.plans.len() as f32 * 42.0));
 }
 
 fn choice(ui: &mut Ui, r: Rect, label: &str, on: bool, act: Act) {
@@ -491,6 +491,11 @@ pub fn body(ui: &mut Ui, q: Quick) {
             ui.text(tr("Apps"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
             a.cut_top(4.0);
             sessions(ui, a);
+        }
+        Quick::Power => {
+            for p in &st.plans {
+                choice(ui, a.cut_top(42.0).inset(0.0, 2.0), &p.name, p.active, Act::Plan(p.id));
+            }
         }
         Quick::Main if st.mixer => sessions(ui, a),
         _ => {}

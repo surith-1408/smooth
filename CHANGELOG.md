@@ -14,6 +14,8 @@ those who use Smooth: what they will notice, in plain words.
 - Headphones and speakers can be connected and disconnected with a click in the Bluetooth list. It also shows new devices nearby, and a
   click pairs one of them. Connecting comes from the original Smooth, and pairing from a proposal by pabloescobar-reborn.
 - The waves move slowly while the music plays on another device, such as your phone. Settings → Appearance → "Move without sound" switches it off.
+- The power mode can be chosen again on newer versions of Windows, which remember one for the battery and one for the mains. Plans that have
+  no modes show none. Both come from the original Smooth.
 - Rings whose numbers are more than five hours old are faded.
 
 ## 1.2.0
