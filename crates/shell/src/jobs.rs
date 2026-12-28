@@ -569,9 +569,9 @@ pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i
     });
 }
 
-/// Something to frost: a part of the desktop with its left, top, width and height, or the wallpaper at a point.
+/// Something to frost: a part of the desktop with its left, top, width, height and scale, and whether the bar is below it, or the wallpaper at a point.
 pub enum Ground {
-    Screen(i32, i32, i32, i32),
+    Screen(i32, i32, i32, i32, f32, bool),
     Wallpaper(i32, i32),
 }
 /// Make what goes behind the bar. `flip`: the bar is below what was looked at.
@@ -580,7 +580,13 @@ pub fn floor(link: &Link, screen: isize, from: Ground, flip: bool, solid: Color,
     thread("floor", move || {
         let tint = [solid.b, solid.g, solid.r].map(|c| c * 255.0);
         let (p, much) = match from {
-            Ground::Screen(x, y, w, h) => (os::image::screen(x, y, w, h), 0.08),
+            Ground::Screen(x, y, w, h, scale, below) => {
+                let p = os::image::screen(x, y, w, h).map(|p| {
+                    let (bgra, high) = smooth_core::floor::clear(&p.bgra, (p.w as usize, p.h as usize), scale, below);
+                    Pixels { w: p.w, h: high as u32, bgra }
+                });
+                (p, 0.08)
+            }
             Ground::Wallpaper(x, y) => {
                 // The middle of it has the most to say.
                 let p = os::wallpaper::pixels(&os::wallpaper::current(x, y), 192, 108);

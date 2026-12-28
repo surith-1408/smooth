@@ -1539,10 +1539,10 @@ impl App {
                     jobs::floor(&self.link, id, jobs::Ground::Wallpaper(s.m.x + s.m.w / 2, s.m.y + s.m.h / 2), false, solid, vec![(l, r)]);
                 }
             } else if !busy {
-                // Whatever is open above the bar would be taken for the window. Clear of the shadows of the islands, but no more
-                // than what is right there: a picture further up has no business behind the bar.
-                let (off, high) = ((12.0 * s.scale) as i32, (12.0 * s.scale) as i32);
-                jobs::floor(&self.link, id, jobs::Ground::Screen(l, if below { top - off - high } else { bottom + off }, r - l, high), true, solid, parts);
+                // Whatever is open above the bar would be taken for the window.
+                let (near, far) = smooth_core::floor::LOOK;
+                let (off, high) = ((near * s.scale).round() as i32, ((far - near) * s.scale).round() as i32);
+                jobs::floor(&self.link, id, jobs::Ground::Screen(l, if below { top - off - high } else { bottom + off }, r - l, high, s.scale, below), true, solid, parts);
             }
         }
         // A window may change its colours by itself, another page for example.
