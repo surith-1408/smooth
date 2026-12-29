@@ -98,13 +98,14 @@ jobs:
           [System.Windows.Forms.Application]::Run(`$f)
           "@ | Set-Content "$env:TEMP\w.ps1"
           function win($n,$c,$g){ $w=Start-Process powershell -WindowStyle Hidden -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File $env:TEMP\w.ps1 $c $g"; Start-Sleep 9; away; Start-Sleep 5; low $n; Stop-Process -Id $w.Id -Force; Start-Sleep 2 }
-          away; foreach($k in 1..6){ low "w$k"; Start-Sleep -Milliseconds 1700 }; cost 'calm on' $p
-          say 'bar'; $r=find @('Wi-Fi*','Network*','Quick settings*','Status*'); "STATUS $r"
-          Start-Process target\release\smooth.exe -ArgumentList '--quit' -Wait; Start-Sleep 3
-          $t=Get-Content "$env:SMOOTH_HOME\config.toml" -Raw; if($t -match 'music_calm'){ $t=$t -replace 'music_calm = true','music_calm = false' } elseif($t -match '\[look\]'){ $t=$t -replace '\[look\]',"[look]`nmusic_calm = false" } else { $t+="`n[look]`nmusic_calm = false`n" }; [IO.File]::WriteAllText("$env:SMOOTH_HOME\config.toml",$t)
-          $p=Start-Process target\release\smooth.exe -PassThru; Start-Sleep 14; away; foreach($k in 1..3){ low "v$k"; Start-Sleep -Milliseconds 1700 }; cost 'calm off' $p
+          Stop-Process -Id $a.Id,$b.Id -Force -ErrorAction SilentlyContinue; away
+          cmd /c "cargo test --release -p smooth-platform a_chosen_mode -- --ignored --nocapture 2>&1" | Select-Object -Last 14
+          press 'Sound*'; Start-Sleep 1; say 'after status'; $r=find @('*:??*'); "CLOCK $r"
+          [M]::SetCursorPos(418,1046)|Out-Null; click 418 1046; Start-Sleep 2; say 'quick'; all 'p1'
+          press 'Power*'; Start-Sleep 2; say 'power?'; all 'p2'
+          press 'Balanced*'; press 'Performance*'; Start-Sleep 2; all 'p3'; say 'performance'
+          press 'Efficiency*'; Start-Sleep 2; all 'p4'; say 'efficiency'
+          cmd /c "powercfg /list"
           "RUNNING $(-not $p.HasExited)"
-          Start-Process target\release\smooth.exe -ArgumentList '--render','bluetooth',"$env:TEMP\rend.png",'en','scale=1.5' -Wait -NoNewWindow -RedirectStandardOutput "$env:TEMP\r.txt" -RedirectStandardError "$env:TEMP\re.txt"; Get-Content "$env:TEMP\r.txt","$env:TEMP\re.txt"
-          if(Test-Path "$env:TEMP\rend.png"){ "IMG bt " + [Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:TEMP\rend.png")) } else { "NO RENDER" }
           if(Test-Path "$env:SMOOTH_HOME\crash.txt"){ "CRASH"; Get-Content "$env:SMOOTH_HOME\crash.txt" }
           exit 0
