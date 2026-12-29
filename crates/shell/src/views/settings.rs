@@ -248,6 +248,7 @@ fn rows(l: &mut List, p: Page) {
                     let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
                     l.ui.slider(r, cfg.look.music_swing, None, tr("Movement"), Slide::Swing);
                 }
+                l.toggle(tr("Move without sound"), tr("Slowly, while the music plays on your phone for example"), cfg.look.music_calm, |c| c.look.music_calm ^= true);
                 l.toggle(tr("Halo"), tr("The islands glow as well"), cfg.look.music_halo, |c| c.look.music_halo ^= true);
                 l.toggle(tr("See-through islands"), tr("It shows through them too, but dimmer"), cfg.look.music_through, |c| c.look.music_through ^= true);
                 l.pick(

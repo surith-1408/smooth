@@ -11,6 +11,9 @@ those who use Smooth: what they will notice, in plain words.
   This fix by vijay141516 was proposed for the original.
 - The space behind the bar no longer takes the colour of a strip that floats at the edge of a window, like the green one of Spotify
   while it plays on another device.
+- Headphones and speakers can be connected and disconnected with a click in the Bluetooth list. It also shows new devices nearby, and a
+  click pairs one of them. Connecting comes from the original Smooth, and pairing from a proposal by pabloescobar-reborn.
+- The waves move slowly while the music plays on another device, such as your phone. Settings → Appearance → "Move without sound" switches it off.
 - Rings whose numbers are more than five hours old are faded.
 
 ## 1.2.0
