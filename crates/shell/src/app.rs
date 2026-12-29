@@ -1021,6 +1021,9 @@ impl App {
                     self.refresh_power();
                 }
             }
+            Ev::Plan => {
+                let _ = self.to.power.send(power::Pick::Refresh);
+            }
             Ev::Explorer => {
                 // A new taskbar knows nothing about the old one, nor about our strips.
                 if !self.run.trial {
