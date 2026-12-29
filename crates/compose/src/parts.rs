@@ -160,6 +160,10 @@ impl Wave {
         let b = gfx.compositor.CreateColorBrushWithColor(ui_color(col))?;
         self.shapes.iter().try_for_each(|s| s.SetFillBrush(&b))
     }
+    /// Move a little, without any music to follow. `set` ends it.
+    pub fn calm(&self) -> Result<()> {
+        BAR.iter().zip([2900, 3700, 3300, 4300, 3100]).try_for_each(|(n, t)| crate::glass::wander(&self.props, n, "0.5", Duration::from_millis(t)))
+    }
     /// Loudness of each bar, 0–1; it is reached in `time`.
     pub fn set(&self, levels: &[f32; 5], time: Duration) -> Result<()> {
         let c = self.props.Compositor()?;

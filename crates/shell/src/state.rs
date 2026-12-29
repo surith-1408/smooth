@@ -238,6 +238,12 @@ pub enum Act {
     Wifi(bool),
     RefreshWifi,
     Bluetooth(bool),
+    /// Connect a paired device, or let it go.
+    Device(u128, bool),
+    SeekDevices,
+    PairDevice(String),
+    /// Whether a device shows the same number.
+    PairAnswer(bool),
     Connect(String, bool),
     Disconnect,
     Output(String),
@@ -405,6 +411,8 @@ pub struct State {
     pub players: Vec<os::media::Player>,
     pub cover: Option<(Arc<Pixels>, Rc<Bitmap>, Option<Color>)>,
     pub levels: [f32; os::audio::BANDS],
+    /// Something plays, but not here, so what moves to music has nothing to follow.
+    pub calm: bool,
     pub sound: os::audio::Sound,
     pub mixer: bool,
     pub net: os::net::Net,
@@ -508,6 +516,7 @@ impl State {
             players: vec![],
             cover: None,
             levels: Default::default(),
+            calm: false,
             sound: Default::default(),
             mixer: false,
             net: Default::default(),

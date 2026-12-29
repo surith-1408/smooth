@@ -486,6 +486,9 @@ impl Page {
                             self.drop_part(&w.2.visual);
                         }
                         let w = Wave::new(cx.gfx, r, c)?;
+                        if cx.st.calm {
+                            w.calm()?;
+                        }
                         kids.InsertAtTop(&w.visual)?;
                         self.wave = Some((r, c, w));
                     }
@@ -702,6 +705,11 @@ impl Page {
     pub fn levels(&self, v: &[f32; 5], time: Duration) {
         if let Some(w) = &self.wave {
             let _ = w.2.set(v, time);
+        }
+    }
+    pub fn calm(&self) {
+        if let Some(w) = &self.wave {
+            let _ = w.2.calm();
         }
     }
     pub fn has_wave(&self) -> bool {

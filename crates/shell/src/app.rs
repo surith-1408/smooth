@@ -91,6 +91,8 @@ pub enum Tick {
     Floor,
     /// Take on the colour of the music, or give it up.
     Tune,
+    /// Something plays, and nothing of it is to be heard.
+    Calm,
     /// Look for new colours for what moves to music.
     Hues,
     /// It has faded out.
@@ -633,7 +635,9 @@ impl App {
         let player = self.st.track.as_ref().filter(|_| dance).map(|t| t.app.clone());
         if player != self.listening {
             self.listening = player.clone();
+            self.calm(false);
             if let Some(app) = player {
+                self.later(Tick::Calm, SILENT);
                 audio::listen(app, self.link.post(Msg::Levels));
             } else {
                 audio::stop_listening();
@@ -646,6 +650,13 @@ impl App {
         }
     }
 
+    /// Whether what moves to music does so slowly by itself.
+    fn calm(&mut self, on: bool) {
+        self.cancel(Tick::Calm);
+        if std::mem::replace(&mut self.st.calm, on) != on {
+            self.screens.iter().for_each(|s| s.calm(on));
+        }
+    }
     /// Let the bars that have the room for it move to the music, or stop it.
     fn stage(&mut self, live: bool) {
         let c = &self.st.cfg;
@@ -768,6 +779,12 @@ impl App {
                 }
             }
             Tick::Haul => self.haul(),
+            Tick::Calm => {
+                let silent = self.listening.is_some() && self.st.levels == [0.0; os::audio::BANDS];
+                if silent && self.st.cfg.look.music_calm {
+                    self.calm(true);
+                }
+            }
             Tick::Floor => self.floor(),
             Tick::Tune => {
                 self.tune = self.tune_now();
@@ -842,7 +859,10 @@ impl App {
                 let cmd = match self.panel() {
                     Some(What::Quick(Quick::Wifi)) => net::Cmd::Scan,
                     Some(What::Quick(Quick::Bluetooth)) => net::Cmd::Devices,
-                    _ => return,
+                    _ => {
+                        let _ = self.to.net.send(net::Cmd::SeekEnd(false));
+                        return;
+                    }
                 };
                 let _ = self.to.net.send(cmd);
                 self.after(Tick::Rescan, 10_000);
@@ -1179,6 +1199,18 @@ impl App {
             Msg::Levels(v) => {
                 let playing = st.track.as_ref().is_some_and(|t| t.playing);
                 let Some(v) = active_levels(self.listening.is_some(), playing, v) else { return };
+                let (was, flat) = (st.levels == [0.0; os::audio::BANDS], v == [0.0; os::audio::BANDS]);
+                if flat && st.calm {
+                    return;
+                }
+                if was != flat {
+                    if flat {
+                        self.later(Tick::Calm, SILENT);
+                    } else {
+                        self.calm(false);
+                    }
+                }
+                let st = &mut self.st;
                 // What is new is seen at once, what fades takes its time.
                 let time = if v.iter().zip(&st.levels).any(|(v, was)| v - was > 0.04) { 25 } else { 60 };
                 st.levels = v;
@@ -1186,7 +1218,6 @@ impl App {
                 let plucked = self.strings.0.hear(&v, now.duration_since(self.strings.1).as_secs_f32());
                 self.strings.1 = now;
                 self.screens.iter().for_each(|s| s.pluck(&plucked));
-                let flat = v == [0.0; os::audio::BANDS];
                 for s in self.screens.iter().filter(|s| flat || s.has_wave() || s.performing()) {
                     s.levels(&v, Duration::from_millis(time));
                 }
@@ -2074,6 +2105,9 @@ impl App {
                     Quick::Wifi | Quick::Bluetooth => {
                         self.forget_password();
                         self.after(Tick::Rescan, 0);
+                        if *q == Quick::Bluetooth {
+                            let _ = self.to.net.send(net::Cmd::Seek(false));
+                        }
                     }
                     Quick::Main => {
                         let _ = self.to.net.send(net::Cmd::Refresh);
@@ -2111,6 +2145,9 @@ impl App {
         let Some(p) = self.shown.panel.take() else { return };
         if p.what == What::Switcher && !self.st.switch.is_empty() {
             self.end_switch();
+        }
+        if p.what == What::Quick(Quick::Bluetooth) {
+            let _ = self.to.net.send(net::Cmd::SeekEnd(false));
         }
         self.commit_field();
         self.set_field(None);
@@ -2472,6 +2509,10 @@ impl App {
         }
         self.unsaved.config = true;
         self.after(Tick::Save, 400);
+        if was.look.music_calm != now.look.music_calm {
+            self.calm(false);
+            self.after(Tick::Calm, 0);
+        }
         if was.look.music_swing != now.look.music_swing {
             self.screens.iter().for_each(|s| s.swing(&self.st));
         }
@@ -2658,6 +2699,8 @@ pub fn start(run: Run) -> Result<()> {
     Ok(())
 }
 
+/// How long nothing is to be heard before it counts as playing somewhere else.
+const SILENT: u64 = 3000;
 fn active_levels(listening: bool, playing: bool, incoming: [f32; os::audio::BANDS]) -> Option<[f32; os::audio::BANDS]> {
     (listening && playing).then_some(incoming)
 }

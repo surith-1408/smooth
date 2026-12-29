@@ -428,6 +428,9 @@ impl Overlay {
         self.root.Children()?.InsertBelow(&s.visual, &self.bars)?;
         s.set(&st.levels, Duration::ZERO)?;
         s.swing(st.cfg.look.music_swing, Duration::ZERO)?;
+        if st.calm {
+            s.calm(true)?;
+        }
         s.show(true, time)?;
         if let Some((_, old, _)) = self.stage.replace((want, s, true)) {
             old.show(false, motion.popover())?;
@@ -987,6 +990,18 @@ impl Overlay {
         }
         if let Some(s) = self.stage.as_ref().filter(|s| s.2) {
             let _ = s.1.set(v, time);
+        }
+    }
+    /// Move slowly, because the music plays somewhere else, or stop that.
+    pub fn calm(&self, on: bool) {
+        if !on {
+            self.levels(&[0.0; 5], Duration::from_millis(250));
+        }
+        for (_, s) in self.bar.iter().filter(|_| on) {
+            s.page.calm();
+        }
+        if let Some(s) = &self.stage {
+            let _ = s.1.calm(on);
         }
     }
     pub fn has_wave(&self) -> bool {
