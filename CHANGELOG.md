@@ -3,6 +3,34 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 1.3.0
+
+This version brings together everything that is new in the original Smooth 0.7.0 and 0.7.1 and all that was here before. Most of what
+is new is off until you switch it on, and the settings have a search field to find it.
+
+### New, from the original Smooth
+
+- The bar can stand upright at the left or the right edge, has a left and a right end next to its middle, and can be one strip of glass.
+- Smooth speaks 40 languages. Arabic and Persian are laid out from right to left.
+- The battery in percent, the batteries of Bluetooth devices, an island for the graphics card, and a compact form of everything that is
+  measured.
+- The pill can show the words of the song, a finished download, Caps Lock and a reminder before an event.
+- Start has folders, a list with letters, three sizes and three places to open. Win+X opens the tools of Windows.
+- Apps on the bar show badges and the progress of a copy, take files dropped on them, and can have an icon for every window.
+- Virtual desktops on the bar, touch everywhere, and more ways to use Alt+Tab.
+- Text from a picture, QR codes for links, and a clipboard list that is encrypted on the disk.
+- A calendar panel, a second calendar such as the lunar one, a stopwatch, and the weather hour by hour.
+- Settings can go into a file for another PC, there is a version for ARM, and Smooth calms down while Windows saves energy.
+- The taskbar of Windows should no longer flash on a second screen, and maximized windows follow when the bar moves.
+- It is still one file of 4 MB, and does next to nothing while nothing happens.
+
+The [list of changes of the original](https://github.com/fursonek/smooth/blob/main/CHANGELOG.md) has all of it.
+
+### Kept from here
+
+- Waves, bars and the halo that move to music, cards while pointing at an island, Deadlines, dividing the screen by dragging a window from the
+  bar or from Alt+Tab, two rings for the AI limits, swiping between players, and pairing Bluetooth devices.
+
 ## 1.2.1
 
 - The AI limits are two rings, one inside the other: the outer one is your week, the inner one the session. More than one account
@@ -12,7 +40,7 @@ those who use Smooth: what they will notice, in plain words.
 - The space behind the bar no longer takes the colour of a strip that floats at the edge of a window, like the green one of Spotify
   while it plays on another device.
 - Headphones and speakers can be connected and disconnected with a click in the Bluetooth list. It also shows new devices nearby, and a
-  click pairs one of them. Connecting comes from the original Smooth, and pairing from a proposal by pabloescobar-reborn.
+  click pairs one of them. Those that do not let go when asked are disconnected at the radio. Connecting comes from the original Smooth, and pairing from a proposal by pabloescobar-reborn.
 - The waves move slowly while the music plays on another device, such as your phone. Settings → Appearance → "Move without sound" switches it off.
 - The power mode can be chosen again on newer versions of Windows, which remember one for the battery and one for the mains. Plans that have
   no modes show none. Both come from the original Smooth.

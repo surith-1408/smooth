@@ -2,12 +2,14 @@
 //! device to do it, and so does this. Whatever makes no sound connects by itself when it is switched on.
 use crate::util::take;
 use windows::core::*;
+use windows::Win32::Devices::Bluetooth::*;
 use windows::Win32::Devices::Properties::DEVPKEY_Device_ContainerId;
-use windows::Win32::Foundation::PROPERTYKEY;
+use windows::Win32::Foundation::{CloseHandle, HANDLE, PROPERTYKEY};
 use windows::Win32::Media::Audio::*;
 use windows::Win32::Media::KernelStreaming::*;
 use windows::Win32::System::Com::StructuredStorage::PropVariantToGUID;
 use windows::Win32::System::Com::*;
+use windows::Win32::System::IO::DeviceIoControl;
 
 /// An output or a microphone. Headphones usually have more than one.
 pub struct End {
@@ -54,4 +56,24 @@ pub fn ask(device: u128, on: bool) -> bool {
         any |= one().is_ok();
     }
     any
+}
+
+/// End the connection with a device at the radio, for one whose driver does not let go when asked. For classic Bluetooth only.
+pub fn hang_up(address: u64) -> bool {
+    const IOCTL_BTH_DISCONNECT_DEVICE: u32 = 0x41_000C;
+    unsafe {
+        let p = BLUETOOTH_FIND_RADIO_PARAMS { dwSize: size_of::<BLUETOOTH_FIND_RADIO_PARAMS>() as u32 };
+        let mut radio = HANDLE::default();
+        let Ok(search) = BluetoothFindFirstRadio(&p, &mut radio) else { return false };
+        let mut any = false;
+        loop {
+            any |= DeviceIoControl(radio, IOCTL_BTH_DISCONNECT_DEVICE, Some(&address as *const _ as _), size_of_val(&address) as u32, None, 0, Some(&mut 0), None).is_ok();
+            let _ = CloseHandle(radio);
+            if BluetoothFindNextRadio(search, &mut radio).is_err() {
+                break;
+            }
+        }
+        let _ = BluetoothFindRadioClose(search);
+        any
+    }
 }

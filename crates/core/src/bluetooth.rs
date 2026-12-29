@@ -42,6 +42,13 @@ pub struct Level {
     pub percent: u8,
 }
 
+/// The number of an address such as "00:1a:7d:da:71:13".
+pub fn address(text: &str) -> Option<u64> {
+    let mut all = text.split(':').map(|b| u8::from_str_radix(b, 16));
+    let n = (0..6).try_fold(0, |n, _| Some(n << 8 | all.next()?.ok()? as u64))?;
+    all.next().is_none().then_some(n)
+}
+
 /// The kind of a device from the numbers it introduces itself with: its class, or its appearance with low energy.
 pub fn kind(class: Option<(u16, u16)>, appearance: Option<u16>) -> DeviceKind {
     match class {
@@ -152,6 +159,11 @@ mod tests {
     }
     fn found(paired: Vec<Paired>, levels: &[Level]) -> Vec<(String, bool, Option<u8>)> {
         devices(paired, levels, &[]).into_iter().map(|d| (d.name, d.connected, d.battery)).collect()
+    }
+    #[test]
+    fn an_address_is_a_number() {
+        assert_eq!(address("00:1a:7d:DA:71:13"), Some(0x001a_7dda_7113));
+        assert!(["", "00:1a:7d:da:71", "00:1a:7d:da:71:13:00", "00:1a:7d:da:71:xx"].into_iter().all(|t| address(t).is_none()));
     }
     #[test]
     fn numbers_say_what_a_device_is() {

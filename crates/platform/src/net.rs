@@ -1,8 +1,11 @@
 //! Connection, Wi-Fi networks, Bluetooth.
 use crate::pair::{self, Near};
-use crate::{headset, Post};
+use crate::vpn::{self, Vpn};
+use crate::{headset, hotspot, Post};
 pub use smooth_core::bluetooth::Bluetooth;
-use smooth_core::bluetooth::{devices, kind, Level, Paired};
+use smooth_core::bluetooth::{address, devices, kind, Level, Paired};
+use smooth_core::hush::{out, Hush};
+use std::collections::HashMap;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -10,9 +13,11 @@ use windows::core::*;
 use windows::Devices::Bluetooth::*;
 use windows::Devices::Enumeration::*;
 use windows::Devices::Radios::*;
+use windows::Foundation::TypedEventHandler;
 use windows::Networking::Connectivity::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::NetworkManagement::WiFi::*;
+use windows::Win32::System::Registry::{RegNotifyChangeKeyValue, RegOpenKeyExW, HKEY, HKEY_LOCAL_MACHINE, KEY_NOTIFY, REG_NOTIFY_CHANGE_LAST_SET};
 
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Wifi {
@@ -44,10 +49,22 @@ pub struct Net {
     /// `None`: this computer has no such radio.
     pub wifi: Option<bool>,
     pub bluetooth: Option<bool>,
+    /// Whether everything that sends is off. `None`: nothing here does.
+    pub airplane: Option<bool>,
+    /// Airplane mode, chosen in Windows or here. Wi-Fi and Bluetooth can still be switched on in that of Windows.
+    pub flight: bool,
+    /// Whether the connection is shared, as far as that is watched.
+    pub hotspot: Option<bool>,
+    /// Also only those that are watched.
+    pub vpns: Vec<Vpn>,
+    /// The one that is being connected, or let go.
+    pub dialing: Option<(String, bool)>,
     pub networks: Vec<Wifi>,
     pub scanning: bool,
     /// Windows wants the location permission before it lists networks.
     pub blocked: bool,
+    /// The network that is being joined right now.
+    pub joining: Option<String>,
     /// The network that could not be joined last time.
     pub failed: Option<String>,
     pub devices: Vec<Bluetooth>,
@@ -61,8 +78,15 @@ pub struct Net {
     pub missed: Option<String>,
     /// The number to compare with the one on the device, or, if not asked about, to type there.
     pub pin: Option<(String, bool)>,
+    /// How many times something was switched on or off here. What was read before the last of them is out of date.
+    pub switched: u32,
 }
 impl Net {
+    /// Leave the switches as they are shown, because this was read before one of them was used.
+    pub fn keep_switches(&mut self, shown: &Net) {
+        (self.wifi, self.bluetooth) = (shown.wifi, shown.bluetooth);
+        (self.airplane, self.hotspot) = (shown.airplane, shown.hotspot);
+    }
     pub fn asked(&self, d: &Bluetooth) -> Option<Asked> {
         self.asked.iter().find(|a| a.device == d.container).copied()
     }
@@ -81,6 +105,51 @@ impl Net {
             a.failed = true;
         }
     }
+    fn join(&mut self, ssid: &str) {
+        (self.joining, self.failed) = (Some(ssid.into()), None);
+    }
+    /// How joining went. A late answer about another network says nothing about the one that is being joined now.
+    fn joined(&mut self, ssid: &str, ok: bool) {
+        if self.joining.as_deref() == Some(ssid) {
+            self.joining = None;
+            self.failed = (!ok).then(|| ssid.into());
+        }
+    }
+    /// That it could not be joined was about the password that is gone now.
+    fn forgotten(&mut self, ssid: &str) {
+        self.failed.take_if(|f| f == ssid);
+    }
+}
+
+/// While Windows joins a network, and for some seconds after that, it lists little more than that one, even when a scan
+/// has just ended. So a network only goes when it has been missing in a few scans, one every ten seconds.
+const KEEP: Duration = Duration::from_secs(30);
+
+#[derive(Default)]
+struct Seen(HashMap<String, (Instant, Entry)>);
+impl Seen {
+    /// What to show now that Windows has listed these.
+    fn update(&mut self, list: Vec<Entry>, now: Instant) -> Vec<Wifi> {
+        self.0.values_mut().for_each(|(_, e)| e.wifi.connected = false);
+        self.0.extend(list.into_iter().map(|e| (e.wifi.ssid.clone(), (now, e))));
+        self.0.retain(|_, (at, _)| now.duration_since(*at) < KEEP);
+        let mut out: Vec<Wifi> = self.0.values().map(|(_, e)| e.wifi.clone()).collect();
+        // The one in use first, then those that are saved, then the strongest.
+        out.sort_by(|a, b| (!a.connected, !a.known, b.signal, &a.ssid).cmp(&(!b.connected, !b.known, a.signal, &b.ssid)));
+        out
+    }
+    /// It may be missing from the next list, and then stays as it is here.
+    fn forgotten(&mut self, ssid: &str) {
+        if let Some((_, e)) = self.0.get_mut(ssid) {
+            e.wifi.known = false;
+        }
+    }
+}
+/// What is read only while somebody looks at it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Watch {
+    pub hotspot: bool,
+    pub vpn: bool,
 }
 #[derive(Clone, Debug)]
 pub enum Cmd {
@@ -90,11 +159,21 @@ pub enum Cmd {
     Scanned(Instant),
     /// List paired Bluetooth devices.
     Devices,
+    /// Say when one of them connects or leaves.
+    WatchDevices(bool),
     WifiPower(bool),
     BluetoothPower(bool),
+    /// Switch off everything that sends, or bring back what was on.
+    Airplane(bool),
+    Hotspot(bool),
+    /// Connect a VPN, or let it go.
+    Vpn(String, bool),
+    /// Whether that worked.
+    Dialed(String, bool),
+    Watch(Watch),
     /// Connect a paired device, or let it go.
     Ask(u128, bool),
-    /// See whether it has done that; so many looks are left.
+    /// See whether it has done so; so many looks are left.
     Asked(u128, bool, u8),
     /// Look for new devices. Unless somebody asked for it, not while one is connected: its music could stumble.
     Seek(bool),
@@ -107,19 +186,44 @@ pub enum Cmd {
     Answer(bool),
     Paired(String, bool),
     Connect(String, Option<String>),
-    /// See whether joining this network has worked; so many looks are left, and whether to forget on failure.
-    Check(String, u8, bool),
+    /// See whether joining this network has worked; so many looks are left, whether to forget on failure, and which attempt it was.
+    Check(String, u8, bool, u32),
     Disconnect,
+    /// Drop what Windows has saved about this network, and leave it.
+    Forget(String),
 }
 
-fn radio(kind: RadioKind) -> Option<Radio> {
-    Radio::GetRadiosAsync().ok()?.join().ok()?.into_iter().find(|r| r.Kind().is_ok_and(|k| k == kind))
+fn radios() -> Vec<Radio> {
+    Radio::GetRadiosAsync().and_then(|a| a.join()).map_or(vec![], |all| all.into_iter().collect())
 }
-fn power(kind: RadioKind, on: bool) {
+fn sends(r: &Radio) -> bool {
+    r.State().is_ok_and(|s| s == RadioState::On)
+}
+fn power(on: bool, which: impl Fn(&Radio) -> bool) {
     let _ = Radio::RequestAccessAsync().and_then(|a| a.join());
-    if let Some(r) = radio(kind) {
+    for r in radios().iter().filter(|r| which(r)) {
         let _ = r.SetStateAsync(if on { RadioState::On } else { RadioState::Off }).and_then(|a| a.join());
     }
+}
+fn is(r: &Radio, kind: RadioKind) -> bool {
+    r.Kind().is_ok_and(|k| k == kind)
+}
+/// Each with whether it is off.
+fn resting(all: &[Radio]) -> Vec<(String, bool)> {
+    all.iter().map(|r| (r.Name().unwrap_or_default().to_string(), !sends(r))).collect()
+}
+
+/// Where Windows keeps the airplane mode. There is no function that tells it.
+const AIRPLANE: &str = r"SYSTEM\CurrentControlSet\Control\RadioManagement\SystemRadioState";
+/// The radios tell of their own changes, but this one is written later, or alone when they were off already.
+fn watch_airplane(tx: Sender<Cmd>) {
+    let mut k = HKEY::default();
+    // A computer without radios has no such key, and needs no thread for it.
+    if unsafe { RegOpenKeyExW(HKEY_LOCAL_MACHINE, &HSTRING::from(AIRPLANE), None, KEY_NOTIFY, &mut k) }.is_err() {
+        return;
+    }
+    let k = k.0 as isize;
+    crate::util::thread("airplane", move || while unsafe { RegNotifyChangeKeyValue(HKEY(k as _), false, REG_NOTIFY_CHANGE_LAST_SET, None, false) }.is_ok() && tx.send(Cmd::Refresh).is_ok() {});
 }
 
 fn status(n: &mut Net) {
@@ -207,13 +311,12 @@ impl Wlan {
                 }
             }
             WlanFreeMemory(l as _);
-            out.sort_by_key(|e| (!e.wifi.connected, !e.wifi.known, std::cmp::Reverse(e.wifi.signal)));
             Ok(out)
         }
     }
-    fn read(&self, net: &mut Net) {
-        match self.list() {
-            Ok(l) => (net.networks, net.blocked) = (l, false),
+    fn read(&self, net: &mut Net, seen: &mut Seen) {
+        match self.entries() {
+            Ok(l) => (net.networks, net.blocked) = (seen.update(l, Instant::now()), false),
             Err(e) => net.blocked = e == ERROR_ACCESS_DENIED.0,
         }
     }
@@ -221,10 +324,10 @@ impl Wlan {
         self.entries().map(|v| v.into_iter().map(|e| e.wifi).collect())
     }
     /// `Some(forget_on_fail)` when a connection attempt started.
-    fn connect(&self, ssid: &str, password: Option<&str>) -> Option<bool> {
+    fn connect(&self, ssid: &str, password: Option<&str>, seen: &Seen) -> Option<bool> {
         let entries = self.entries().unwrap_or_default();
-        // Gone since the list was shown.
-        let e = entries.iter().find(|e| e.wifi.ssid == ssid)?;
+        // Not in the list any more, but maybe only for a moment.
+        let e = entries.iter().find(|e| e.wifi.ssid == ssid).or_else(|| seen.0.get(ssid).map(|(_, e)| e))?;
         let save = |xml: String, replace: bool| unsafe {
             let mut why = 0;
             WlanSetProfile(self.handle, &self.interface, 0, &HSTRING::from(xml), None, replace, None, &mut why) == 0
@@ -257,10 +360,9 @@ impl Wlan {
         }
         Some(forget_on_fail)
     }
-    fn forget(&self, profile: &str) {
-        unsafe {
-            WlanDeleteProfile(self.handle, &self.interface, &HSTRING::from(profile), None);
-        }
+    /// `true` when it is gone.
+    fn forget(&self, profile: &str) -> bool {
+        unsafe { WlanDeleteProfile(self.handle, &self.interface, &HSTRING::from(profile), None) == 0 }
     }
 }
 impl Drop for Wlan {
@@ -327,7 +429,10 @@ fn profile_for(ssid: &str, password: &str, auth: DOT11_AUTH_ALGORITHM, cipher: D
     if has_key && password.is_empty() {
         return None;
     }
-    let key = if has_key { format!("<sharedKey><keyType>passPhrase</keyType><protected>false</protected><keyMaterial>{}</keyMaterial></sharedKey>", esc(password)) } else { String::new() };
+    // 64 hexadecimal digits are the key itself, which is what a passphrase is turned into. WPA3 knows only passwords.
+    let raw = auth != DOT11_AUTH_ALGO_WPA3_SAE && password.len() == 64 && password.bytes().all(|b| b.is_ascii_hexdigit());
+    let kind = if raw { "networkKey" } else { "passPhrase" };
+    let key = if has_key { format!("<sharedKey><keyType>{kind}</keyType><protected>false</protected><keyMaterial>{}</keyMaterial></sharedKey>", esc(password)) } else { String::new() };
     // Anybody can put up an open network with the same name, so those are never joined unasked.
     let s = esc(ssid);
     // By the name alone Windows only finds networks with plain English letters in it.
@@ -372,6 +477,22 @@ fn paired() -> Vec<Bluetooth> {
     let sound: Vec<_> = headset::ends().iter().map(|e| (e.of, e.open)).collect();
     devices(all, &levels, &sound)
 }
+/// Where a paired device is to be found with classic Bluetooth.
+fn addresses(device: u128) -> Vec<u64> {
+    const DEVICE: &HSTRING = h!("System.Devices.Aep.ContainerId");
+    const ADDRESS: &HSTRING = h!("System.Devices.Aep.DeviceAddress");
+    let all = |s: HSTRING| DeviceInformation::FindAllAsyncAqsFilterAndAdditionalProperties(&s, &names(&[DEVICE, ADDRESS]))?.join();
+    let one = |d: DeviceInformation| {
+        let p = d.Properties().ok()?;
+        (property::<GUID>(&p, DEVICE)?.to_u128() == device).then(|| address(&property::<HSTRING>(&p, ADDRESS)?.to_string()))?
+    };
+    BluetoothDevice::GetDeviceSelectorFromPairingState(true).and_then(all).map(|v| v.into_iter().filter_map(one).collect()).unwrap_or_default()
+}
+/// With how many looks left a device that still has not let go is cut off.
+const LET_GO: u8 = 11;
+fn hang_up(device: u128) -> bool {
+    addresses(device).into_iter().fold(false, |any, a| headset::hang_up(a) | any)
+}
 /// What Windows knows about batteries hangs on the devices its drivers have made: of headsets, and of what has the battery
 /// service, which it reads by itself. Nothing is asked of the device.
 fn levels() -> Result<Vec<Level>> {
@@ -385,8 +506,59 @@ fn levels() -> Result<Vec<Level>> {
     };
     Ok(all.into_iter().filter_map(one).collect())
 }
+/// Says when a paired device connects or leaves, for as long as the watchers are kept.
+fn watch_devices(changed: &Post<()>) -> Vec<DeviceWatcher> {
+    let start = |selector: Result<HSTRING>| -> Result<DeviceWatcher> {
+        let w = DeviceInformation::CreateWatcherAqsFilterAndAdditionalProperties(&selector?, &names(&[CONNECTED]))?;
+        let (added, updated, removed) = (changed.clone(), changed.clone(), changed.clone());
+        w.Added(&TypedEventHandler::new(move |w: windows::core::Ref<DeviceWatcher>, _| {
+            // It begins with everything that is there already.
+            if w.ok()?.Status()? != DeviceWatcherStatus::Started {
+                added(());
+            }
+            Ok(())
+        }))?;
+        w.Updated(&TypedEventHandler::new(move |_, u: windows::core::Ref<DeviceInformationUpdate>| {
+            // The strength of the signal is an update as well.
+            if u.ok()?.Properties()?.HasKey(CONNECTED)? {
+                updated(());
+            }
+            Ok(())
+        }))?;
+        w.Removed(&TypedEventHandler::new(move |_, _| {
+            removed(());
+            Ok(())
+        }))?;
+        w.Start()?;
+        Ok(w)
+    };
+    sorts().into_iter().filter_map(|(_, s)| start(s).ok()).collect()
+}
 
-pub fn start(post: Post<Net>) -> Sender<Cmd> {
+/// Tells apart the attempts to join a network: the looks after an older one go on while there is a newer one.
+#[derive(Default)]
+struct Attempts {
+    count: u32,
+    /// What the last one was for.
+    ssid: String,
+}
+impl Attempts {
+    fn begin(&mut self, ssid: &str) -> u32 {
+        self.count += 1;
+        self.ssid = ssid.into();
+        self.count
+    }
+    fn latest(&self, n: u32) -> bool {
+        n == self.count
+    }
+    /// The same network was tried once more, maybe with the right password now.
+    fn repeated(&self, ssid: &str, n: u32) -> bool {
+        !self.latest(n) && ssid == self.ssid
+    }
+}
+
+/// `changed` hears of devices that come and go, while they are watched.
+pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
     let (tx, rx) = channel();
     let own = tx.clone();
     crate::util::thread("network", move || {
@@ -395,38 +567,73 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
             let _ = send.send(Cmd::Refresh);
             Ok(())
         }));
-        for kind in [RadioKind::WiFi, RadioKind::Bluetooth] {
-            if let Some(r) = radio(kind) {
-                let send = own.clone();
-                let _ = r.StateChanged(&windows::Foundation::TypedEventHandler::new(move |_, _| {
-                    let _ = send.send(Cmd::Refresh);
-                    Ok(())
-                }));
-                // Keep it: the event dies with the object.
-                std::mem::forget(r);
-            }
+        for r in radios() {
+            let send = own.clone();
+            let _ = r.StateChanged(&TypedEventHandler::new(move |_, _| {
+                let _ = send.send(Cmd::Refresh);
+                Ok(())
+            }));
+            // Keep it: the event dies with the object.
+            std::mem::forget(r);
         }
+        watch_airplane(own.clone());
+        let mut hush = Hush::default();
+        let mut flight = false;
+        let mut watch = Watch::default();
+        let mut watchers: Vec<DeviceWatcher> = vec![];
         let mut net = Net::default();
         // The search for new devices, everything it has found, and what one of them asks.
         let (mut search, mut near, question): (Option<pair::Search>, Vec<Near>, _) = (None, vec![], pair::Question::default());
+        let mut seen = Seen::default();
         let mut pending: Option<Scan> = None;
         let mut last = None;
+        let mut attempts = Attempts::default();
         let mut cmd = Cmd::Refresh;
         loop {
-            let scan = matches!(cmd, Cmd::Scan);
+            let mut scan = matches!(cmd, Cmd::Scan);
             let mut devices = matches!(cmd, Cmd::Devices | Cmd::Seek(_) | Cmd::Paired(..));
             // They come by the dozen, and change nothing else.
             let small = matches!(cmd, Cmd::Found(_) | Cmd::Pin(..) | Cmd::Answer(_) | Cmd::SeekEnd(_));
+            net.switched += matches!(cmd, Cmd::WifiPower(_) | Cmd::BluetoothPower(_) | Cmd::Airplane(_) | Cmd::Hotspot(_)) as u32;
             match cmd {
                 Cmd::Scanned(until) => {
                     // An answer can arrive just after its timeout, even during another scan.
                     if let Some(done) = pending.take_if(|s| s.notice.until == until) {
-                        done.wlan.read(&mut net);
+                        done.wlan.read(&mut net, &mut seen);
                     }
                 }
-                Cmd::WifiPower(on) => power(RadioKind::WiFi, on),
+                Cmd::WifiPower(on) => power(on, |r| is(r, RadioKind::WiFi)),
                 Cmd::BluetoothPower(on) => {
-                    power(RadioKind::Bluetooth, on);
+                    power(on, |r| is(r, RadioKind::Bluetooth));
+                    net.asked.clear();
+                    devices = true;
+                }
+                Cmd::Hotspot(on) => {
+                    if !hotspot::switch(on) {
+                        // There it says what is missing.
+                        crate::util::open(hotspot::PAGE);
+                    }
+                }
+                Cmd::Vpn(name, on) => {
+                    net.dialing = Some((name.clone(), on));
+                    let own = own.clone();
+                    crate::util::thread("vpn", move || {
+                        let done = vpn::switch(&name, on);
+                        let _ = own.send(Cmd::Dialed(name, done));
+                    });
+                }
+                Cmd::Dialed(name, done) => {
+                    net.dialing.take_if(|d| d.0 == name);
+                    if !done {
+                        // There Windows asks for the password, or says what is wrong.
+                        crate::util::open(vpn::PAGE);
+                    }
+                }
+                Cmd::Watch(w) => watch = w,
+                Cmd::Airplane(on) => {
+                    flight = on;
+                    let list = hush.set(&resting(&radios()), on);
+                    power(!on, |r| r.Name().is_ok_and(|n| list.contains(&n.to_string())));
                     net.asked.clear();
                     devices = true;
                 }
@@ -434,11 +641,21 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
                     net.ask(device, connect);
                     // The driver may keep us waiting for its answer.
                     post(net.clone());
-                    let taken = headset::ask(device, connect);
-                    later(&own, 600, Cmd::Asked(device, connect, if taken { 14 } else { 0 }));
+                    let left = match headset::ask(device, connect) {
+                        true => LET_GO + 3,
+                        // Not every driver can be asked to let go. The radio can.
+                        false if !connect && hang_up(device) => LET_GO - 1,
+                        false => 0,
+                    };
+                    later(&own, 600, Cmd::Asked(device, connect, left));
                 }
                 Cmd::Asked(device, connect, left) => {
                     let done = headset::ends().iter().any(|e| e.of == device && e.open) == connect;
+                    // The driver has had its time. Only once, and not if it is wanted again since.
+                    let wanted = net.asked.iter().any(|a| a.device == device && a.connect == connect && !a.failed);
+                    if !done && !connect && wanted && left == LET_GO {
+                        hang_up(device);
+                    }
                     if !done && left > 0 {
                         later(&own, 800, Cmd::Asked(device, connect, left - 1));
                     } else {
@@ -490,47 +707,84 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
                         net.missed = Some(id);
                     }
                 }
+                Cmd::WatchDevices(on) => {
+                    for w in std::mem::take(&mut watchers) {
+                        let _ = w.Stop();
+                    }
+                    if on {
+                        watchers = watch_devices(&changed);
+                    }
+                }
                 Cmd::Connect(ssid, pw) => {
-                    net.failed = None;
-                    match Wlan::open().and_then(|w| w.connect(&ssid, pw.as_deref())) {
-                        Some(forget_on_fail) => later(&own, 1500, Cmd::Check(ssid, 10, forget_on_fail)),
-                        None => net.failed = Some(ssid),
+                    net.join(&ssid);
+                    let n = attempts.begin(&ssid);
+                    match Wlan::open().and_then(|w| w.connect(&ssid, pw.as_deref(), &seen)) {
+                        Some(forget_on_fail) => later(&own, 1500, Cmd::Check(ssid, 10, forget_on_fail, n)),
+                        None => net.joined(&ssid, false),
                     }
                     later(&own, 2500, Cmd::Scan);
                 }
-                Cmd::Check(ssid, left, forget_on_fail) => {
+                // Joining it once more has a password and looks of its own.
+                Cmd::Check(ssid, _, _, n) if attempts.repeated(&ssid, n) => {}
+                Cmd::Check(ssid, left, forget_on_fail, n) => {
                     if let Some(w) = Wlan::open() {
                         let on = w.list().is_ok_and(|l| l.iter().any(|w| w.ssid == ssid && w.connected));
-                        if on {
-                            later(&own, 0, Cmd::Scan);
-                        } else if left > 0 {
-                            later(&own, 1500, Cmd::Check(ssid, left - 1, forget_on_fail));
+                        if !on && left > 0 {
+                            later(&own, 1500, Cmd::Check(ssid, left - 1, forget_on_fail, n));
                         } else {
                             // A wrong password must not stay, or nobody would be asked for the right one.
-                            if forget_on_fail {
+                            if !on && forget_on_fail {
                                 w.forget(&ssid);
                             }
-                            net.failed = Some(ssid);
-                            later(&own, 0, Cmd::Scan);
+                            net.joined(&ssid, on);
+                            // Just after joining Windows lists little more than this network. A scan from before does not help.
+                            (pending, scan) = (None, true);
                         }
+                    } else {
+                        net.joined(&ssid, false);
                     }
                 }
-                Cmd::Disconnect => unsafe {
+                Cmd::Disconnect => {
                     if let Some(w) = Wlan::open() {
-                        WlanDisconnect(w.handle, &w.interface, None);
+                        unsafe { WlanDisconnect(w.handle, &w.interface, None) };
                     }
-                },
+                    later(&own, 1000, Cmd::Scan);
+                }
+                Cmd::Forget(ssid) => {
+                    if let Some(w) = Wlan::open() {
+                        let list = w.list().unwrap_or_default();
+                        if let Some(n) = list.iter().find(|n| n.ssid == ssid && n.known) {
+                            if w.forget(&n.profile) {
+                                net.forgotten(&ssid);
+                                seen.forgotten(&ssid);
+                                if n.connected {
+                                    unsafe { WlanDisconnect(w.handle, &w.interface, None) };
+                                }
+                            }
+                        }
+                        w.read(&mut net, &mut seen);
+                    }
+                    later(&own, 1000, Cmd::Scan);
+                }
                 _ => {}
             }
             if !small {
                 status(&mut net);
-                let on = |k| radio(k).map(|r| r.State().is_ok_and(|s| s == RadioState::On));
-                (net.wifi, net.bluetooth) = (on(RadioKind::WiFi), on(RadioKind::Bluetooth));
+                let all = radios();
+                let on = |k| all.iter().find(|r| is(r, k)).map(sends);
+                (net.wifi, net.bluetooth, net.airplane) = (on(RadioKind::WiFi), on(RadioKind::Bluetooth), out(&resting(&all)));
+                net.flight = flight && net.airplane == Some(true) || crate::util::reg_u32(HKEY_LOCAL_MACHINE, AIRPLANE, "") == Some(1);
+                if watch.hotspot {
+                    net.hotspot = hotspot::get();
+                }
+                if watch.vpn {
+                    net.vpns = vpn::list();
+                }
                 if net.wifi != Some(true) {
                     pending = None;
                 } else if scan && pending.is_none() {
                     if let Some(w) = Wlan::open() {
-                        w.read(&mut net);
+                        w.read(&mut net, &mut seen);
                         if !net.blocked {
                             pending = Scan::start(w, own.clone());
                         }
@@ -569,6 +823,16 @@ fn later(tx: &Sender<Cmd>, ms: u64, c: Cmd) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn an_older_attempt_leaves_a_newer_one_alone() {
+        let mut a = Attempts::default();
+        let (home, cafe) = (a.begin("Home"), a.begin("Cafe"));
+        assert!(a.latest(cafe) && !a.latest(home), "nobody is told about the network that was left");
+        assert!(!a.repeated("Home", home), "but its wrong password goes");
+        let again = a.begin("Home");
+        assert!(a.repeated("Home", home) && !a.repeated("Home", again));
+        assert!(!a.repeated("Cafe", cafe));
+    }
     #[test]
     fn read_again_only_when_our_adapter_finishes_scanning() {
         let (tx, rx) = channel();
@@ -632,6 +896,51 @@ mod tests {
         );
     }
     #[test]
+    fn a_key_in_hexadecimal_is_no_passphrase() {
+        let kind = |key: &str, auth| {
+            let p = profile_for("home", key, auth, DOT11_CIPHER_ALGO_CCMP).unwrap();
+            p.split("<keyType>").nth(1).and_then(|t| t.split('<').next()).unwrap().to_string()
+        };
+        let key = "0123456789abcdefABCDEF0123456789".repeat(2);
+        for auth in [DOT11_AUTH_ALGO_RSNA_PSK, DOT11_AUTH_ALGO_WPA_PSK] {
+            assert_eq!(kind(&key, auth), "networkKey");
+            // The longest passphrase has 63 characters, and those may be digits too.
+            assert_eq!(kind(&key[1..], auth), "passPhrase");
+            assert_eq!(kind("secret", auth), "passPhrase");
+        }
+        // There a password can have any length, and Windows refuses anything else.
+        assert_eq!(kind(&key, DOT11_AUTH_ALGO_WPA3_SAE), "passPhrase");
+    }
+    #[test]
+    fn a_network_goes_only_when_it_is_missing_for_a_while() {
+        let w = |ssid: &str, signal, connected| Wifi { ssid: ssid.into(), signal, connected, ..Default::default() };
+        let e = |wifi| Entry { wifi, auth: DOT11_AUTH_ALGO_WPA3_SAE, cipher: DOT11_CIPHER_ALGO_CCMP };
+        let (mut seen, start) = (Seen::default(), Instant::now());
+        let at = |s| start + Duration::from_secs(s);
+        seen.update(vec![e(w("far", 20, false)), e(w("old", 90, true)), e(w("new", 50, false))], at(0));
+        // Joined another one, and Windows lists only that.
+        for s in [2, 10, 29] {
+            assert_eq!(seen.update(vec![e(w("new", 50, true))], at(s)), [w("new", 50, true), w("old", 90, false), w("far", 20, false)]);
+        }
+        // Those that are missing can still be joined, with the right kind of security.
+        assert_eq!(seen.0["far"].1.auth, DOT11_AUTH_ALGO_WPA3_SAE);
+        seen.update(vec![e(w("new", 50, true)), e(w("old", 80, false))], at(29));
+        assert_eq!(seen.update(vec![e(w("new", 50, true))], at(31)), [w("new", 50, true), w("old", 80, false)]);
+        // Nothing from an hour ago is shown when the panel opens again.
+        assert_eq!(seen.update(vec![e(w("cafe", 40, false))], at(3600)), [w("cafe", 40, false)]);
+    }
+
+    #[test]
+    fn a_forgotten_network_is_not_known_even_while_it_is_missing() {
+        let mut seen = Seen::default();
+        let wifi = Wifi { ssid: "home".into(), known: true, ..Default::default() };
+        let now = Instant::now();
+        seen.update(vec![Entry { wifi, auth: DOT11_AUTH_ALGO_RSNA_PSK, cipher: DOT11_CIPHER_ALGO_CCMP }], now);
+        seen.forgotten("home");
+        assert!(!seen.update(vec![], now)[0].known);
+    }
+
+    #[test]
     fn names_cannot_break_the_profile() {
         let p = profile_for("a<b>&\"c", "p&<w\">", DOT11_AUTH_ALGO_RSNA_PSK, DOT11_CIPHER_ALGO_CCMP).unwrap();
         assert!(p.contains("<name>a&lt;b&gt;&amp;&quot;c</name>") && p.contains("<keyMaterial>p&amp;&lt;w&quot;&gt;</keyMaterial>"));
@@ -644,5 +953,45 @@ mod tests {
         for auth in [DOT11_AUTH_ALGO_RSNA_PSK, DOT11_AUTH_ALGO_WPA_PSK, DOT11_AUTH_ALGO_WPA3_SAE] {
             assert!(profile_for("home", "", auth, DOT11_CIPHER_ALGO_CCMP).is_none());
         }
+    }
+    #[test]
+    fn a_device_is_asked_until_it_has_done_it() {
+        let mut n = super::Net::default();
+        let (mut a, b) = (Bluetooth { container: 1, ..Default::default() }, Bluetooth { container: 2, ..Default::default() });
+        n.ask(a.container, true);
+        assert!(n.asked(&a).is_some_and(|x| x.connect && !x.failed) && n.asked(&b).is_none());
+        // The answer to a question from before.
+        n.in_vain(a.container, false);
+        assert!(!n.asked(&a).unwrap().failed);
+        n.in_vain(a.container, true);
+        assert!(n.asked(&a).unwrap().failed);
+        // Switched on after all, and what has been done does not come back when it leaves.
+        for connected in [true, false] {
+            a.connected = connected;
+            n.listed(vec![a.clone(), b.clone()]);
+            assert!(n.asked(&a).is_none());
+        }
+        n.ask(a.container, false);
+        assert!(n.asked(&a).is_some_and(|x| !x.connect && !x.failed) && n.asked.len() == 1);
+    }
+    #[test]
+    fn a_late_answer_does_not_end_joining_another_network() {
+        let mut n = super::Net::default();
+        n.join("old");
+        n.join("new");
+        n.joined("old", false);
+        assert_eq!((n.joining.as_deref(), n.failed.as_deref()), (Some("new"), None));
+        n.joined("new", false);
+        assert_eq!((n.joining.as_deref(), n.failed.as_deref()), (None, Some("new")));
+        n.forgotten("old");
+        assert_eq!(n.failed.as_deref(), Some("new"));
+        n.forgotten("new");
+        assert_eq!(n.failed, None);
+        n.join("new");
+        n.joined("new", false);
+        n.join("new");
+        assert_eq!(n.failed, None);
+        n.joined("new", true);
+        assert_eq!((n.joining, n.failed), (None, None));
     }
 }
