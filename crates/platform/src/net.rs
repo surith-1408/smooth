@@ -2,7 +2,7 @@
 use crate::pair::{self, Near};
 use crate::{headset, Post};
 pub use smooth_core::bluetooth::Bluetooth;
-use smooth_core::bluetooth::{devices, kind, Level, Paired};
+use smooth_core::bluetooth::{address, devices, kind, Level, Paired};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -372,6 +372,22 @@ fn paired() -> Vec<Bluetooth> {
     let sound: Vec<_> = headset::ends().iter().map(|e| (e.of, e.open)).collect();
     devices(all, &levels, &sound)
 }
+/// Where a paired device is to be found with classic Bluetooth.
+fn addresses(device: u128) -> Vec<u64> {
+    const DEVICE: &HSTRING = h!("System.Devices.Aep.ContainerId");
+    const ADDRESS: &HSTRING = h!("System.Devices.Aep.DeviceAddress");
+    let all = |s: HSTRING| DeviceInformation::FindAllAsyncAqsFilterAndAdditionalProperties(&s, &names(&[DEVICE, ADDRESS]))?.join();
+    let one = |d: DeviceInformation| {
+        let p = d.Properties().ok()?;
+        (property::<GUID>(&p, DEVICE)?.to_u128() == device).then(|| address(&property::<HSTRING>(&p, ADDRESS)?.to_string()))?
+    };
+    BluetoothDevice::GetDeviceSelectorFromPairingState(true).and_then(all).map(|v| v.into_iter().filter_map(one).collect()).unwrap_or_default()
+}
+/// With how many looks left a device that still has not let go is cut off.
+const LET_GO: u8 = 11;
+fn hang_up(device: u128) -> bool {
+    addresses(device).into_iter().fold(false, |any, a| headset::hang_up(a) | any)
+}
 /// What Windows knows about batteries hangs on the devices its drivers have made: of headsets, and of what has the battery
 /// service, which it reads by itself. Nothing is asked of the device.
 fn levels() -> Result<Vec<Level>> {
@@ -434,11 +450,21 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
                     net.ask(device, connect);
                     // The driver may keep us waiting for its answer.
                     post(net.clone());
-                    let taken = headset::ask(device, connect);
-                    later(&own, 600, Cmd::Asked(device, connect, if taken { 14 } else { 0 }));
+                    let left = match headset::ask(device, connect) {
+                        true => LET_GO + 3,
+                        // Not every driver can be asked to let go. The radio can.
+                        false if !connect && hang_up(device) => LET_GO - 1,
+                        false => 0,
+                    };
+                    later(&own, 600, Cmd::Asked(device, connect, left));
                 }
                 Cmd::Asked(device, connect, left) => {
                     let done = headset::ends().iter().any(|e| e.of == device && e.open) == connect;
+                    // The driver has had its time. Only once, and not if it is wanted again since.
+                    let wanted = net.asked.iter().any(|a| a.device == device && a.connect == connect && !a.failed);
+                    if !done && !connect && wanted && left == LET_GO {
+                        hang_up(device);
+                    }
                     if !done && left > 0 {
                         later(&own, 800, Cmd::Asked(device, connect, left - 1));
                     } else {
