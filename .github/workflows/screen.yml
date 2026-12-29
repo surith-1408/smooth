@@ -98,14 +98,35 @@ jobs:
           [System.Windows.Forms.Application]::Run(`$f)
           "@ | Set-Content "$env:TEMP\w.ps1"
           function win($n,$c,$g){ $w=Start-Process powershell -WindowStyle Hidden -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File $env:TEMP\w.ps1 $c $g"; Start-Sleep 9; away; Start-Sleep 5; low $n; Stop-Process -Id $w.Id -Force; Start-Sleep 2 }
-          Stop-Process -Id $a.Id,$b.Id -Force -ErrorAction SilentlyContinue; away
-          function pw($n){ $x=names | Select-String 'NAME (Efficiency|Balanced|Performance|Power|High|Ultimate)'; "MODE $n " + ($x -join ' | ') }
-          press 'Quick settings*'; Start-Sleep 1; press 'Power*'; Start-Sleep 2; pw 'plan without modes'; all 'p0'
-          cmd /c "powercfg /setactive SCHEME_BALANCED"; Start-Sleep 2; pw 'balanced plan'; all 'p1'
-          press 'Performance'; Start-Sleep 3; pw 'performance'; all 'p2'
-          press 'Efficiency'; Start-Sleep 3; pw 'efficiency'; all 'p3'; esc; esc; away
-          press 'Quick settings*'; Start-Sleep 1; press 'Power*'; Start-Sleep 2; pw 'opened again'; all 'p4'; esc; esc
-          cmd /c "cargo test --release -p smooth-platform a_chosen_mode -- --ignored --nocapture 2>&1" | Select-Object -Last 14 | %{ "TEST $_" }
+          "THEN $(-not $p.HasExited)"; if(Test-Path "$env:SMOOTH_HOME\crash.txt"){ "CRASH"; Get-Content "$env:SMOOTH_HOME\crash.txt" }
+          say 'start'; low 'a-bar'; Copy-Item "$env:SMOOTH_HOME\config.toml" "$env:TEMP\before.toml"
+          over 'Deadlines*'; left1 'x'; right1 'b-card-deadlines'; over 'AI limits*'; right1 'c-card-ai'; over 'First song*'; crop2 'd-card-music'; away
+          press 'AI limits*'; right1 'e-ai'; esc
+          press 'Deadlines*'; right1 'f-deadlines'; esc
+          press 'First song*'; say 'home'; crop2 'g-home'
+          $r=find @('Add to today*'); $x=[int]($r.X+$r.Width/2); $y=[int]($r.Y-60)
+          roll $x $y -120 1; crop2 'h-home1'; roll $x $y -120 3; crop2 'i-home4'; roll $x $y 120 8; crop2 'j-homeback'
+          press 'Whole month'; crop2 'k-month'; press 'Whole month'; esc
+          press 'Start'; Start-Sleep 1; all 'l-start'; crop2 'l-start2'; esc
+          press 'Quick settings*'; left1 'm-quick'; press 'Power*'; Start-Sleep 1; left1 'n-power'; esc; esc; away
+          press 'Quick settings*'; press 'Bluetooth*'; Start-Sleep 1; left1 'n-bt'; esc; esc; away
+          $n1=Start-Process notepad -PassThru; Start-Sleep 3; $n2=Start-Process mspaint -PassThru -ErrorAction SilentlyContinue; Start-Sleep 5; low 'o-apps'; over 'Notepad*'; Start-Sleep 1; crop2 'p-windows'; away
+          down 0x12; down 0x09; up 0x09; Start-Sleep 2; say 'switch'; all 'q-switch'; crop2 'q-switch2'
+          $r=find @('*Notepad*'); if($r){ [M]::SetCursorPos([int]($r.X+$r.Width/2),[int]($r.Y+$r.Height/2))|Out-Null; [M]::mouse_event(1,2,0,0,[UIntPtr]::Zero); Start-Sleep 1; [M]::mouse_event(1,2,1,0,[UIntPtr]::Zero); Start-Sleep 1; all 'r-switchclose'; state 'over'
+            [M]::mouse_event(2,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 100; for($k=1;$k -le 20;$k++){ [M]::SetCursorPos([int](900+$k*3),[int](500-$k*21))|Out-Null; [M]::mouse_event(1,1,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 30 }; Start-Sleep 1; all 's-divide'
+            [M]::mouse_event(4,0,0,0,[UIntPtr]::Zero); Start-Sleep 2 }
+          up 0x12; Start-Sleep 1; state 'after'; all 't-divided'
+          down 0x12; down 0x09; up 0x09; Start-Sleep -Milliseconds 40; up 0x12; Start-Sleep 1; state 'quick'
+          down 0x12; down 0x09; up 0x09; Start-Sleep 1; esc; up 0x12; Start-Sleep 1; state 'escape'; away
+          Stop-Process -Id $n1.Id -Force -ErrorAction SilentlyContinue; Get-Process mspaint,notepad -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2; away
+          press 'Quick settings*'; press 'Smooth settings'; Start-Sleep 2; say 'settings'; crop2 'u-settings'
+          press 'Look'; Start-Sleep 1; crop2 'v-look'; press 'Bar'; Start-Sleep 1; crop2 'v-bar'; press 'AI limits'; crop2 'v-ai'; esc; away
+          cost 'music calm' $p; $q=Get-Process dwm | Select -First 1
+          Stop-Process -Id $a.Id,$b.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 12; low 'w-quiet'; cost 'idle' $p
+          win 'x-window' 40 0
+          $c2=play 'Song one'; Start-Sleep 3; $c3=play 'Song two'; Start-Sleep 6; low 'y-two'; press 'Song*'; crop2 'z-players'; say 'players'; press 'Another player'; Start-Sleep 2; crop2 'z-players2'; esc
+          Stop-Process -Id $c2.Id,$c3.Id -Force -ErrorAction SilentlyContinue
           "RUNNING $(-not $p.HasExited)"
           if(Test-Path "$env:SMOOTH_HOME\crash.txt"){ "CRASH"; Get-Content "$env:SMOOTH_HOME\crash.txt" }
+          "CONFIG"; Get-Content "$env:SMOOTH_HOME\config.toml"
           exit 0
