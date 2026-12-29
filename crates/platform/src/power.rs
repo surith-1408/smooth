@@ -458,7 +458,9 @@ mod tests {
             println!("{m:?}: {:?}", mode());
             assert_eq!(mode(), Some(m));
         }
-        was.map(set_mode);
+        if let Some(m) = was {
+            set_mode(m);
+        }
     }
     #[test]
     fn there_is_a_way_to_read_the_mode() {
