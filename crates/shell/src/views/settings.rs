@@ -248,6 +248,7 @@ fn rows(l: &mut List, p: Page) {
                     let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
                     l.ui.slider(r, cfg.look.music_swing, None, tr("Movement"), Slide::Swing);
                 }
+                l.toggle(tr("Move without sound"), tr("Slowly, while the music plays on your phone for example"), cfg.look.music_calm, |c| c.look.music_calm ^= true);
                 l.toggle(tr("Halo"), tr("The islands glow as well"), cfg.look.music_halo, |c| c.look.music_halo ^= true);
                 l.toggle(tr("See-through islands"), tr("It shows through them too, but dimmer"), cfg.look.music_through, |c| c.look.music_through ^= true);
                 l.pick(
@@ -453,8 +454,15 @@ fn rows(l: &mut List, p: Page) {
                 tr("A click always shows everything"),
                 picks!(cfg.ai.detail, ai.detail; tr("Only rings") => Detail::Rings, tr("Numbers") => Detail::Numbers, tr("Names too") => Detail::Names),
             );
-            l.pick(tr("Numbers and rings show"), "", picks!(cfg.ai.count, ai.count; tr("What is left") => Count::Left, tr("What is used") => Count::Used));
-            l.pick(tr("Which limit"), "", picks!(cfg.ai.number, ai.number; tr("The most used") => Number::Fullest, tr("Session") => Number::Session, tr("Week") => Number::Week));
+            l.pick(
+                tr("Numbers and rings show"),
+                tr("The outer ring is the week, the inner one the session"),
+                picks!(cfg.ai.count, ai.count; tr("What is left") => Count::Left, tr("What is used") => Count::Used),
+            );
+            // The rings show both.
+            if cfg.ai.detail != Detail::Rings {
+                l.pick(tr("Which limit"), "", picks!(cfg.ai.number, ai.number; tr("The most used") => Number::Fullest, tr("Session") => Number::Session, tr("Week") => Number::Week));
+            }
             let on = cfg.bar.order.contains(&Island::Ai);
             l.switch(tr("Show this island"), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != Island::Ai) } else { c.bar.order.push(Island::Ai) })));
             l.section(tr("Notifications"));

@@ -39,7 +39,7 @@ choice!(
     Count { Left, Used }
 );
 choice!(
-    /// How much of the AI limits the bar shows: only rings, one inside the other, or also words.
+    /// How much of the AI limits the bar shows: only rings, or also numbers and names.
     Detail { Rings, Numbers, Names }
 );
 choice!(
@@ -211,6 +211,8 @@ pub struct Look {
     pub music_through: bool,
     pub music_colours: Mix,
     pub music_beat: Beat,
+    /// It moves slowly while the music plays on another device.
+    pub music_calm: bool,
     /// How far it moves, 0–1.
     pub music_swing: f32,
 }
@@ -378,6 +380,7 @@ impl Default for Look {
             music_through: true,
             music_colours: Mix::All,
             music_beat: Beat::Swing,
+            music_calm: true,
             music_swing: 0.8,
         }
     }

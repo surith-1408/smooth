@@ -2,6 +2,7 @@
 use super::bar::{battery_glyph, net_glyph, percent, volume_glyph};
 use crate::state::*;
 use crate::ui::*;
+use smooth_core::color::Color;
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 use smooth_platform::power::Mode;
@@ -60,7 +61,10 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
         Quick::Wifi | Quick::Bluetooth => 440.0,
         Quick::Tray => (PAD * 2.0 + 48.0 + tray(st).len().max(1) as f32 * 46.0).min(500.0),
         Quick::Sound => (PAD * 2.0 + 48.0 + 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)).min(620.0),
-        Quick::Power => PAD * 2.0 + 48.0 + if st.battery.is_some() { 76.0 } else { 0.0 } + if st.mode.is_some() { 28.0 + 40.0 + 12.0 } else { 0.0 } + 28.0 + st.plans.len() as f32 * 42.0 + 44.0,
+        Quick::Power => {
+            let above = if st.battery.is_some() { 76.0 } else { 0.0 } + if st.mode.is_some() { 28.0 + 40.0 + 12.0 } else { 0.0 };
+            PAD * 2.0 + 48.0 + above + 28.0 + (st.plans.len() as f32 * 42.0).min(260.0) + 44.0
+        }
     };
     (W, h.min(ctx.h - 24.0))
 }
@@ -303,15 +307,84 @@ fn bluetooth(ui: &mut Ui, mut a: Rect) {
     let st = ui.st;
     let on = st.net.bluetooth.unwrap_or(false);
     head(ui, &mut a, "Bluetooth", st.net.bluetooth.map(|on| (on, Act::Bluetooth(!on))));
-    let foot = a.cut_bottom(36.0);
-    ui.button(foot, Some(g::ADD), tr("Devices"), Kind::Normal, Act::Url("ms-settings:bluetooth".into()));
+    let mut foot = a.cut_bottom(36.0);
+    if on {
+        let seek = foot.cut_left(172.0);
+        foot.cut_left(8.0);
+        if st.net.seeking {
+            ui.button(seek, None, tr("Looking…"), Kind::Quiet, Act::None).glow = None;
+        } else {
+            ui.button(seek, Some(g::REFRESH), tr("Look for devices"), Kind::Normal, Act::SeekDevices);
+        }
+    }
+    ui.button(foot, None, tr("Bluetooth settings"), Kind::Normal, Act::Url("ms-settings:bluetooth".into()));
     a.cut_bottom(10.0);
     if !on {
         ui.empty(a, g::BLUETOOTH, tr("Bluetooth is off"), "");
-    } else if st.net.devices.is_empty() {
-        ui.empty(a, g::BLUETOOTH, tr("No paired devices"), "");
     } else {
-        ui.out.body = Some((a, st.net.devices.len() as f32 * 48.0));
+        let n = &st.net;
+        ui.out.body = Some((a, NEARBY + (n.devices.len() + n.near.len().max(1)) as f32 * 48.0 + n.pin.is_some() as u8 as f32 * PIN));
+    }
+}
+/// The heading above new devices, and the question of one of them.
+const NEARBY: f32 = 36.0;
+const PIN: f32 = 74.0;
+
+fn devices(ui: &mut Ui, mut a: Rect) {
+    let (n, c) = (&ui.st.net, ui.c);
+    let line = |ui: &mut Ui, r: Rect, name: &str, sub: &str, (icon, text): (Color, Color), battery: Option<u8>, act: Option<Act>| {
+        if let Some(act) = act {
+            ui.spot(r.inset(0.0, 2.0), &format!("{name}: {sub}"), 12.0, act);
+        }
+        let mut r = r.inset(12.0, 2.0);
+        ui.p.icon(g::BLUETOOTH, r.cut_left(20.0), 15.0, icon);
+        r.cut_left(12.0);
+        if let Some(b) = battery {
+            ui.right(&smooth_core::i18n::percent(b), r.cut_right(44.0), 12.5, 600, c.dim);
+        }
+        ui.text(name, rect(r.x, r.y + 4.0, r.w, 20.0), 13.0, 600, c.text);
+        ui.text(sub, rect(r.x, r.y + 22.0, r.w, 16.0), 11.5, 400, text);
+    };
+    for d in &n.devices {
+        let can = d.audio && d.container != 0;
+        let (sub, text, act) = match n.asked(d) {
+            Some(q) if !q.failed => (if q.connect { tr("Connecting…") } else { tr("Disconnecting…") }, c.dim, None),
+            Some(q) => (if q.connect { tr("Could not connect") } else { tr("That did not work") }, c.warn, Some(q.connect)),
+            None if d.connected && can => (tr("Connected. Click to disconnect"), c.dim, Some(false)),
+            None if d.connected => (tr("Connected"), c.dim, None),
+            None if can => (tr("Paired. Click to connect"), c.dim, Some(true)),
+            // Windows can only ask what makes sound.
+            None => (tr("Paired. Connects by itself when it is on"), c.dim, None),
+        };
+        line(ui, a.cut_top(48.0), &d.name, sub, (if d.connected { c.accent } else { c.dim }, text), d.battery, act.map(|on| Act::Device(d.container, on)));
+    }
+    ui.text(tr("Nearby"), a.cut_top(NEARBY).inset(4.0, 0.0), 12.5, 600, c.dim);
+    if n.near.is_empty() {
+        let (one, two) =
+            if n.seeking { (tr("Looking for devices…"), tr("Switch on pairing at the device")) } else { (tr("Nothing found yet"), tr("Switch on pairing at the device, then look for it")) };
+        let r = a.cut_top(48.0).inset(12.0, 2.0);
+        ui.text(one, rect(r.x, r.y + 4.0, r.w, 20.0), 13.0, 400, c.text);
+        ui.text(two, rect(r.x, r.y + 22.0, r.w, 16.0), 11.5, 400, c.dim);
+    }
+    for d in &n.near {
+        let busy = n.pairing.as_ref() == Some(&d.id);
+        let (sub, text) = match () {
+            _ if busy => (tr("Pairing…"), c.dim),
+            _ if n.missed.as_ref() == Some(&d.id) => (tr("That did not work. Is it ready for pairing?"), c.warn),
+            _ => (tr("Click to pair"), c.dim),
+        };
+        line(ui, a.cut_top(48.0), &d.name, sub, (c.dim, text), None, n.pairing.is_none().then(|| Act::PairDevice(d.id.clone())));
+        if let Some((pin, ask)) = n.pin.as_ref().filter(|_| busy) {
+            let mut r = a.cut_top(PIN).inset(12.0, 4.0);
+            let text = if *ask { tr("Does the device show {} too?") } else { tr("Type {} on the device") };
+            ui.text(&text.replace("{}", pin), r.cut_top(26.0), 13.0, 600, c.text);
+            if *ask {
+                let mut r = r.cut_top(34.0);
+                ui.button(r.cut_left(110.0), None, tr("Yes, pair"), Kind::Primary, Act::PairAnswer(true));
+                r.cut_left(8.0);
+                ui.button(r.cut_left(90.0), None, tr("No"), Kind::Normal, Act::PairAnswer(false));
+            }
+        }
     }
 }
 
@@ -344,12 +417,9 @@ fn power(ui: &mut Ui, mut a: Rect) {
         a.cut_top(12.0);
     }
     ui.text(tr("Plan"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
-    for p in &st.plans {
-        let r = a.cut_top(42.0).inset(0.0, 2.0);
-        choice(ui, r, &p.name, p.active, Act::Plan(p.id));
-    }
-    a.cut_top(8.0);
-    ui.button(a.cut_top(36.0), None, tr("Power settings"), Kind::Normal, Act::Url("ms-settings:powersleep".into()));
+    ui.button(a.cut_bottom(36.0), None, tr("Power settings"), Kind::Normal, Act::Url("ms-settings:powersleep".into()));
+    a.cut_bottom(8.0);
+    ui.out.body = Some((a, st.plans.len() as f32 * 42.0));
 }
 
 fn choice(ui: &mut Ui, r: Rect, label: &str, on: bool, act: Act) {
@@ -410,18 +480,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 }
             }
         }
-        Quick::Bluetooth => {
-            for d in &st.net.devices {
-                let mut r = a.cut_top(48.0).inset(12.0, 2.0);
-                ui.p.icon(g::BLUETOOTH, r.cut_left(20.0), 15.0, if d.connected { c.accent } else { c.dim });
-                r.cut_left(12.0);
-                if let Some(b) = d.battery {
-                    ui.right(&smooth_core::i18n::percent(b), r.cut_right(44.0), 12.5, 600, c.dim);
-                }
-                ui.text(&d.name, rect(r.x, r.y + 4.0, r.w, 20.0), 13.0, 600, c.text);
-                ui.text(if d.connected { tr("Connected") } else { tr("Paired") }, rect(r.x, r.y + 22.0, r.w, 16.0), 11.5, 400, c.dim);
-            }
-        }
+        Quick::Bluetooth => devices(ui, a),
         Quick::Sound => {
             ui.text(tr("Play through"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
             for d in &st.sound.devices {
@@ -432,6 +491,11 @@ pub fn body(ui: &mut Ui, q: Quick) {
             ui.text(tr("Apps"), a.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
             a.cut_top(4.0);
             sessions(ui, a);
+        }
+        Quick::Power => {
+            for p in &st.plans {
+                choice(ui, a.cut_top(42.0).inset(0.0, 2.0), &p.name, p.active, Act::Plan(p.id));
+            }
         }
         Quick::Main if st.mixer => sessions(ui, a),
         _ => {}

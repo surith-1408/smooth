@@ -458,6 +458,19 @@ pub fn drive(c: &Compositor, props: &CompositionPropertySet, name: &HSTRING, a: 
     }
 }
 
+/// Let a number wander slowly to `far` and back, from where it is, until something else is done with it. `far` may use
+/// `this.StartingValue`. The compositor does it alone.
+pub fn wander(props: &CompositionPropertySet, name: &HSTRING, far: &str, time: Duration) -> Result<()> {
+    let c = props.Compositor()?;
+    let a = c.CreateScalarKeyFrameAnimation()?;
+    let soft = c.CreateCubicBezierEasingFunction(Vector2 { X: 0.37, Y: 0.0 }, Vector2 { X: 0.63, Y: 1.0 })?;
+    a.InsertExpressionKeyFrame(0.0, h!("this.StartingValue"))?;
+    a.InsertExpressionKeyFrameWithEasingFunction(0.5, &HSTRING::from(far), &soft)?;
+    a.InsertExpressionKeyFrameWithEasingFunction(1.0, h!("this.StartingValue"), &soft)?;
+    a.SetDuration(span(time))?;
+    a.SetIterationBehavior(AnimationIterationBehavior::Forever)?;
+    props.StartAnimation(name, &a)
+}
 pub fn fade(v: &impl Interface, from: Option<f32>, to: f32, time: Duration, delay: Duration) -> Result<()> {
     let v: Visual = v.cast()?;
     if time.is_zero() {

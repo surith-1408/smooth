@@ -379,6 +379,23 @@ impl App {
                 let _ = self.to.net.send(net::Cmd::BluetoothPower(on));
                 self.dirty |= topic::NET;
             }
+            Act::Device(id, connect) => {
+                let _ = self.to.net.send(net::Cmd::Ask(id, connect));
+            }
+            Act::SeekDevices => {
+                let _ = self.to.net.send(net::Cmd::Seek(true));
+            }
+            Act::PairDevice(id) => {
+                // Shown at once, and so that nobody asks for a second one.
+                (self.st.net.pairing, self.st.net.missed) = (Some(id.clone()), None);
+                let _ = self.to.net.send(net::Cmd::Pair(id));
+                self.dirty |= topic::NET;
+            }
+            Act::PairAnswer(yes) => {
+                self.st.net.pin = None;
+                let _ = self.to.net.send(net::Cmd::Answer(yes));
+                self.dirty |= topic::NET;
+            }
             Act::Connect(ssid, ask) => {
                 if ask {
                     self.st.drafts.insert(Field::WifiPassword, TextBox::default());

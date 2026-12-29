@@ -1,7 +1,7 @@
 //! What moves along the bar to music. Everything is painted once and white; the compositor slides and stretches it and
 //! puts the colours in, so it costs the program no more than telling five numbers now and then.
 use crate::gfx::{Gfx, Layer};
-use crate::glass::{fade, single, span, ui_color, Glass};
+use crate::glass::{fade, single, span, ui_color, wander, Glass};
 use smooth_shapes::color::Color;
 use smooth_shapes::rect;
 use std::rc::Rc;
@@ -372,6 +372,27 @@ impl Show {
         a.SetPeriod(span(Duration::from_millis(34)))?;
         a.SetFinalValue(&single(if up { 1.0 } else { -1.0 })?)?;
         self.props.StartAnimation(&name, &a)
+    }
+    /// Move slowly without any music to follow, or stop that. What is heard next takes over by itself.
+    pub fn calm(&self, on: bool) -> Result<()> {
+        // Times that do not fit each other, so that it does not look like a pattern.
+        for (n, t) in LEVEL.iter().zip([5300, 7100, 6100, 8300, 4700]) {
+            if on {
+                wander(&self.props, &HSTRING::from(*n), "0.55", Duration::from_millis(t))?;
+            } else {
+                self.go(n, 0.0, Duration::from_millis(250))?;
+            }
+        }
+        for n in 0..self.strings {
+            let name = HSTRING::from(format!("s{n}"));
+            if on {
+                wander(&self.props, &name, if self.pulse { "0.6" } else { "-this.StartingValue" }, Duration::from_millis(7000 + 1700 * n as u64))?;
+            } else {
+                let home = if self.pulse { 0.0 } else { [1.0, -1.0][n % 2] };
+                self.go(&format!("s{n}"), home, Duration::from_millis(300))?;
+            }
+        }
+        Ok(())
     }
     /// How far it moves, 0–1.
     pub fn swing(&self, v: f32, time: Duration) -> Result<()> {

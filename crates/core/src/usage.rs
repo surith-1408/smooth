@@ -83,6 +83,16 @@ impl Plan {
             Number::Week => from.min_by_key(|w| (w.length - 7 * DAY).abs()),
         }
     }
+    /// Whether the numbers are so old that a whole session has gone by since: they may say little about now.
+    pub fn stale(&self, now: i64) -> bool {
+        now - self.seen >= 5 * 3600
+    }
+    /// The limits that get a ring, the outer one first: the week around the session. One ring when there is only one of them.
+    pub fn rings(&self, now: i64) -> Vec<Window> {
+        let mut both: Vec<_> = [Number::Week, Number::Session].into_iter().filter_map(|n| self.main(n, now)).collect();
+        both.dedup_by_key(|w| w.length);
+        both
+    }
 }
 
 /// Where each account is shown. Unless told otherwise, the first account of each of the first three
@@ -322,6 +332,17 @@ mod tests {
         for bad in ["", "[]", "{}", r#"{"samples":[]}"#, r#"{"samples":[{"t":1,"u":{}}]}"#, r#"{"samples":[{"t":"x","u":{"fh":1}}]}"#] {
             assert_eq!(claude_app(bad, 0), None, "{bad}");
         }
+    }
+    #[test]
+    fn the_week_goes_around_the_session() {
+        let plan = |windows| Plan { windows, ..Default::default() };
+        let used = |p: &Plan, now| p.rings(now).iter().map(|w| w.used).collect::<Vec<_>>();
+        let model = Window { label: "Opus".into(), ..win(90.0, 0, 7 * DAY) };
+        let p = plan(vec![win(34.0, 1000, 18000), model, win(58.0, 2000, 7 * DAY)]);
+        assert_eq!((used(&p, 0), used(&p, 1000)), (vec![58.0, 34.0], vec![58.0, 0.0]));
+        assert_eq!(used(&plan(vec![win(34.0, 0, 18000)]), 0), [34.0]);
+        assert!(plan(vec![]).rings(0).is_empty());
+        assert_eq!((p.stale(17_999), p.stale(18_000)), (false, true));
     }
     #[test]
     fn an_older_reading_can_know_when_it_starts_over() {

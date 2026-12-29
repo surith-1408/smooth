@@ -3,6 +3,21 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 1.2.1
+
+- The AI limits are two rings, one inside the other: the outer one is your week, the inner one the session. More than one account
+  stand next to each other. Point at them to read the numbers.
+- The limits of the Claude app are right again when Windows keeps its files in a place of their own. Smooth read an old copy instead.
+  This fix by vijay141516 was proposed for the original.
+- The space behind the bar no longer takes the colour of a strip that floats at the edge of a window, like the green one of Spotify
+  while it plays on another device.
+- Headphones and speakers can be connected and disconnected with a click in the Bluetooth list. It also shows new devices nearby, and a
+  click pairs one of them. Those that do not let go when asked are disconnected at the radio. Connecting comes from the original Smooth, and pairing from a proposal by pabloescobar-reborn.
+- The waves move slowly while the music plays on another device, such as your phone. Settings → Appearance → "Move without sound" switches it off.
+- The power mode can be chosen again on newer versions of Windows, which remember one for the battery and one for the mains. Plans that have
+  no modes show none. Both come from the original Smooth.
+- Rings whose numbers are more than five hours old are faded.
+
 ## 1.2.0
 
 Everything that is new in the original Smooth 0.6.0, and fixes for what people reported there.
