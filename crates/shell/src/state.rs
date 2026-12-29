@@ -1919,7 +1919,8 @@ pub mod tests {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
         let d = Date::new(2026, 12, 24);
         assert_eq!(st.count(d, 3), 0);
-        st.events = vec![Event { uid: String::new(), title: "Holiday".into(), place: String::new(), start: d.at(0), end: d.add(2).at(0), all_day: true, link: None }];
+        let holiday = vec![Event { uid: String::new(), title: "Holiday".into(), place: String::new(), start: d.at(0), end: d.add(2).at(0), all_day: true, link: None }];
+        st.events = holiday.clone();
         for day in [d, d.add(1)] {
             let v = st.agenda(day);
             assert_eq!((v.len(), v[0].0, v[0].1), (1, day.at(0), day.add(1).at(0)));
@@ -1930,6 +1931,7 @@ pub mod tests {
         let talk = |place: &str, hours: i64| Event { uid: String::new(), title: "Talk".into(), place: place.into(), start: d.at(720), end: d.at(720 + hours * 60), all_day: false, link: None };
         st.events = vec![talk("Room 309", 2), talk("Room 300", 1), talk("Room 300", 2)];
         assert_eq!(st.agenda(d).len(), 3, "another room or another length is another event");
+        st.events = holiday;
         st.own = (0..5).map(|h| OwnEvent { title: "x".into(), start: d.at(h * 60) }).collect();
         assert_eq!([st.count(d, 3), st.count(d, 9), st.count(d.add(1), 3), st.count(d.add(2), 3)], [3, 6, 1, 0]);
     }

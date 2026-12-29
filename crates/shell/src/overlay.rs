@@ -1868,9 +1868,12 @@ mod tests {
         let mut st = State::new(Default::default(), look);
         for floating in [false, true, false] {
             st.cfg.bar.floating_panels = floating;
-            for what in [What::Start, What::Home, What::Player, What::Clips, What::Code, What::Shot, What::Update] {
+            assert_eq!(grows_from(&st, &What::Start), None, "it opens over the apps");
+            for what in [What::Home, What::Player, What::Clips, What::Code, What::Shot, What::Update] {
                 assert_eq!(grows_from(&st, &what), (!floating).then_some(Island::Pill));
             }
+            let from_status = Panel { what: What::Home, monitor: 0, from: Rect::default(), on: Some(Island::Status) };
+            assert_eq!(from_status.island(&st), (!floating).then_some(Island::Status), "where it was called from");
             for what in [What::Quick(Quick::Main), What::Weather] {
                 assert_eq!(grows_from(&st, &what), (!floating).then_some(Island::Status));
             }

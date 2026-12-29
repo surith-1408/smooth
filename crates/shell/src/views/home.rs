@@ -99,14 +99,26 @@ fn weeks_height(st: &State) -> f32 {
 pub fn event_at(st: &State, i: usize) -> Rect {
     day_row(W, i).offset(0.0, weeks_height(st))
 }
+/// Whether there is room for the music and for the timer. On the lowest screens they give way to the calendar, or the line
+/// to add an event would be cut off.
+fn above(st: &State, ctx: Ctx) -> (bool, bool) {
+    let h = &st.cfg.home;
+    let all = (h.media && st.track.is_some(), h.timer);
+    if !h.calendar {
+        return all;
+    }
+    let least = if tab(st).is_some() { 74.0 } else { 0.0 } - weeks_height(st) + WEEK;
+    let fits = |a: &(bool, bool)| rest(st, *a) + least <= crate::layout::room(st, ctx);
+    [all, (all.0, false)].into_iter().find(fits).unwrap_or((false, false))
+}
 /// Everything but the list and the events.
-fn rest(st: &State) -> f32 {
+fn rest(st: &State, (media, timer): (bool, bool)) -> f32 {
     let h = &st.cfg.home;
     let mut y = PAD + 50.0 + 12.0;
-    if h.media && st.track.is_some() {
+    if media {
         y += 116.0 + 10.0;
     }
-    if h.timer {
+    if timer {
         y += 52.0 + 10.0;
     }
     if tab(st).is_some() {
@@ -119,7 +131,7 @@ fn rest(st: &State) -> f32 {
     y
 }
 fn shares(st: &State, ctx: Ctx) -> Fit {
-    let (room, list) = (crate::layout::room(st, ctx) - rest(st), tab(st).is_some());
+    let (room, list) = (crate::layout::room(st, ctx) - rest(st, above(st, ctx)), tab(st).is_some());
     // A longer list leaves the bar free, and a little air above the panel.
     let free = crate::layout::strip(st) + 16.0;
     if st.cfg.home.calendar {
@@ -136,7 +148,7 @@ fn needs(st: &State) -> f32 {
 }
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    (W, (rest(st) + shares(st, ctx).list + shown(st, ctx)).min(crate::layout::room(st, ctx)))
+    (W, (rest(st, above(st, ctx)) + shares(st, ctx).list + shown(st, ctx)).min(crate::layout::room(st, ctx)))
 }
 
 pub fn player_size(st: &State) -> (f32, f32) {
@@ -187,11 +199,12 @@ pub fn draw(ui: &mut Ui) {
     }
     ui.text(&date, rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
 
-    if st.cfg.home.media && st.track.is_some() {
+    let (music, clock) = above(st, ui.ctx);
+    if music {
         media(ui, a.cut_top(116.0));
         a.cut_top(10.0);
     }
-    if st.cfg.home.timer {
+    if clock {
         timer(ui, a.cut_top(52.0));
         a.cut_top(10.0);
     }
@@ -877,7 +890,7 @@ mod tests {
         assert_eq!(list(&st, 1080.0), five, "the tabs stay where they are, whichever is chosen");
         st.notes = notes(40);
         assert_eq!(list(&st, 1080.0), LIST_MOST);
-        assert_eq!(list(&st, 680.0), LIST, "a low screen keeps it as it was");
+        assert_eq!(list(&st, 680.0), SHORT, "a low screen keeps the calendar");
     }
     #[test]
     fn a_busy_day_leaves_room_to_add_an_event() {
