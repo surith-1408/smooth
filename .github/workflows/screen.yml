@@ -99,13 +99,13 @@ jobs:
           "@ | Set-Content "$env:TEMP\w.ps1"
           function win($n,$c,$g){ $w=Start-Process powershell -WindowStyle Hidden -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File $env:TEMP\w.ps1 $c $g"; Start-Sleep 9; away; Start-Sleep 5; low $n; Stop-Process -Id $w.Id -Force; Start-Sleep 2 }
           Stop-Process -Id $a.Id,$b.Id -Force -ErrorAction SilentlyContinue; away
-          cmd /c "cargo test --release -p smooth-platform a_chosen_mode -- --ignored --nocapture 2>&1" | Select-Object -Last 14
-          press 'Sound*'; Start-Sleep 1; say 'after status'; $r=find @('*:??*'); "CLOCK $r"
-          [M]::SetCursorPos(418,1046)|Out-Null; click 418 1046; Start-Sleep 2; say 'quick'; all 'p1'
-          press 'Power*'; Start-Sleep 2; say 'power?'; all 'p2'
-          press 'Balanced*'; press 'Performance*'; Start-Sleep 2; all 'p3'; say 'performance'
-          press 'Efficiency*'; Start-Sleep 2; all 'p4'; say 'efficiency'
-          cmd /c "powercfg /list"
+          function pw($n){ $x=names | Select-String 'NAME (Efficiency|Balanced|Performance|Power|High|Ultimate)'; "MODE $n " + ($x -join ' | ') }
+          press 'Quick settings*'; Start-Sleep 1; press 'Power*'; Start-Sleep 2; pw 'plan without modes'; all 'p0'
+          cmd /c "powercfg /setactive SCHEME_BALANCED"; Start-Sleep 2; pw 'balanced plan'; all 'p1'
+          press 'Performance'; Start-Sleep 3; pw 'performance'; all 'p2'
+          press 'Efficiency'; Start-Sleep 3; pw 'efficiency'; all 'p3'; esc; esc; away
+          press 'Quick settings*'; Start-Sleep 1; press 'Power*'; Start-Sleep 2; pw 'opened again'; all 'p4'; esc; esc
+          cmd /c "cargo test --release -p smooth-platform a_chosen_mode -- --ignored --nocapture 2>&1" | Select-Object -Last 14 | %{ "TEST $_" }
           "RUNNING $(-not $p.HasExited)"
           if(Test-Path "$env:SMOOTH_HOME\crash.txt"){ "CRASH"; Get-Content "$env:SMOOTH_HOME\crash.txt" }
           exit 0
