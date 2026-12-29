@@ -730,7 +730,9 @@ impl App {
         if let (Slot::Bar(i), true) = (slot, self.st.cfg.bar.cards) {
             if let Some(p) = crate::views::peek::of(&self.st, &s.act, i, mon) {
                 if self.soft || self.shown.panel.is_none() {
-                    self.open_soft(What::Peek(p), mon, r);
+                    // Over the middle of the whole island, also when only a part of it was pointed at.
+                    let whole = self.screen(mon).and_then(|s| s.island(i)).unwrap_or(r);
+                    self.open_soft(What::Peek(p), mon, whole);
                 }
                 return;
             }
