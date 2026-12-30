@@ -332,18 +332,26 @@ pub fn media(ui: &mut Ui, r: Rect) {
     let mut top = a.cut_top(40.0);
     if t.sources > 1 {
         use smooth_platform::media::Cmd;
-        // With a dot for each, one goes straight to the right one. A long row of them says nothing.
-        let dots = if t.sources <= 5 { t.sources } else { 0 };
-        let b = top.cut_right((dots as f32 * 13.0).max(30.0));
-        ui.icon_button(rect(b.cx() - 14.0, b.y - 3.0, 28.0, 28.0), g::CAST, tr("Another player"), Act::Media(Cmd::Source(t.source.map_or(0, |i| (i + 1) % t.sources))));
-        for i in 0..dots {
-            let r = rect(b.cx() + (i as f32 - dots as f32 / 2.0) * 13.0, b.y + 25.0, 13.0, 15.0);
-            let on = t.source == Some(i);
-            ui.p.circle(r.cx(), r.cy(), if on { 3.0 } else { 2.5 }, if on { c.text } else { c.faint });
-            let who = st.players.get(i).filter(|_| st.players.len() == t.sources).map(|p| player_name(st, &p.app));
-            let s = ui.spot(r, who.as_deref().unwrap_or(tr("Another player")), 6.5, Act::Media(Cmd::Source(i)));
-            s.role = Role::Toggle(on);
-            s.tip = who;
+        // The icon of each app that plays, the one shown here on a plate. Who they are says more than a row of dots.
+        let known = t.apps.len() == t.sources && t.sources <= 4;
+        let n = if known { t.sources } else { 1 };
+        let mut b = top.cut_right(n as f32 * 30.0);
+        b = rect(b.x, b.y - 3.0, b.w, 28.0);
+        if known {
+            for (i, app) in t.apps.iter().enumerate() {
+                let r = rect(b.x + i as f32 * 30.0, b.y, 28.0, 28.0);
+                let on = t.source == Some(i);
+                if on {
+                    ui.plate(r, 9.0, c.card);
+                }
+                ui.picture(&IconRef::App(app.clone()), r.center(if on { 18.0 } else { 15.0 }, if on { 18.0 } else { 15.0 }));
+                let who = player_name(st, app);
+                let s = ui.spot(r, &who, 9.0, Act::Media(Cmd::Source(i)));
+                s.role = Role::Toggle(on);
+                s.tip = Some(who);
+            }
+        } else {
+            ui.icon_button(b.center(28.0, 28.0), g::CAST, tr("Another player"), Act::Media(Cmd::Source(t.source.map_or(0, |i| (i + 1) % t.sources))));
         }
         top.cut_right(6.0);
     }
@@ -973,6 +981,7 @@ mod tests {
             shuffle: false,
             source: Some(0),
             sources: 1,
+            apps: vec![],
         });
         // 1080 lines at 100, 125, 150, 175 and 200 %, and a small laptop.
         for h in [1080.0, 864.0, 768.0, 720.0, 617.0, 540.0] {

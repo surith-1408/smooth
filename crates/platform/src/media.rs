@@ -32,6 +32,8 @@ pub struct Track {
     /// Its place among all that offer something to play, and how many these are.
     pub source: Option<usize>,
     pub sources: usize,
+    /// The app of each of those, in their order.
+    pub apps: Vec<String>,
 }
 impl Track {
     pub fn now(&self) -> f64 {
@@ -310,6 +312,7 @@ fn read(s: &Session, song: &(String, String, Option<Arc<Pixels>>), all: &[Sessio
         shuffle: i.IsShuffleActive().and_then(|v| v.Value()).unwrap_or(false),
         source: place(all, s, &name(s), name),
         sources: all.len(),
+        apps: all.iter().map(name).collect(),
     })
 }
 

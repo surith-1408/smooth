@@ -1760,6 +1760,7 @@ pub mod tests {
             shuffle: false,
             source: Some(0),
             sources: 1,
+            apps: vec![],
         }
     }
     #[test]

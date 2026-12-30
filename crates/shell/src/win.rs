@@ -257,9 +257,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             }
             WM_CAPTURECHANGED => push(Ev::Lost),
             WM_MOUSEHWHEEL => {
-                let mut p = POINT { x: l.0 as i16 as i32, y: (l.0 >> 16) as i16 as i32 };
-                let _ = ScreenToClient(h, &mut p);
-                push(Ev::Swipe(me, (w.0 >> 16) as i16 as i32, p.x, p.y));
+                // Like the wheel, on the screen: the window that hears it need not start in its corner.
+                push(Ev::Swipe(me, (w.0 >> 16) as i16 as i32, x, y));
             }
             WM_MOUSEWHEEL => {
                 push(Ev::Wheel(me, Wheel::new((w.0 >> 16) as i16 as i32), x, y));

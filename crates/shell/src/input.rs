@@ -1387,7 +1387,7 @@ impl App {
     /// Sideways over the music: go to another app that plays something.
     fn swipe(&mut self, h: isize, delta: i32, x: i32, y: i32) {
         let Some(n) = self.index(h) else { return };
-        let (x, y) = self.screens[n].point(x, y);
+        let (x, y) = self.screens[n].desktop_point(x, y);
         let on = self.screens[n].hit(&self.st, x, y).and_then(|(s, _)| self.screens[n].surface(s)).map(|s| s.what.clone());
         let music =
             matches!(on, Some(What::Home | What::Player | What::Peek(crate::state::Peek::Media))) || on == Some(What::Island(Island::Pill)) && self.st.pill(self.screens[n].m.id) == Pill::Media;

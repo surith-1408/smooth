@@ -1056,6 +1056,7 @@ mod tests {
             can_shuffle: false,
             shuffle: false,
             sources: 1,
+            apps: vec![],
             source: None,
         });
         assert!(shown(&st).is_empty());
