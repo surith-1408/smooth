@@ -155,7 +155,7 @@ mod tests {
     use super::*;
     const D: Date = Date { y: 2026, m: 12, d: 26 };
     fn event(uid: &str, title: &str, start: i64) -> Event {
-        Event { uid: uid.into(), title: title.into(), place: String::new(), start, end: start, all_day: false }
+        Event { uid: uid.into(), title: title.into(), place: String::new(), start, end: start, all_day: false, link: None }
     }
     #[test]
     fn canvas_by_its_address() {

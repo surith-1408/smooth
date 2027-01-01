@@ -5,9 +5,10 @@ use super::{home, widgets};
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::Island;
-use smooth_core::date::{clock, minutes, span};
-use smooth_core::i18n::{capital, long_date, tr};
+use smooth_core::date::minutes;
+use smooth_core::i18n::{capital, span, tr};
 use smooth_core::{rect, Rect};
+use smooth_platform::stats::By;
 
 const PAD: f32 = 14.0;
 const HEAD: f32 = 26.0;
@@ -17,10 +18,10 @@ const FEW: usize = 3;
 const EVENTS: usize = 4;
 
 /// The card for what an island would open, if there is one.
-pub fn of(st: &State, act: &Act, from: Island) -> Option<Peek> {
+pub fn of(st: &State, act: &Act, from: Island, monitor: isize) -> Option<Peek> {
     let Act::Toggle(w) = act else { return None };
     match w {
-        What::Home if from == Island::Pill && st.pill() == Pill::Media => Some(Peek::Media),
+        What::Home | What::Player if from == Island::Pill && st.pill(monitor) == Pill::Media => Some(Peek::Media),
         What::Home => Some(Peek::Today),
         What::Weather => Some(Peek::Weather),
         What::Quick(_) => Some(Peek::System),
@@ -96,14 +97,14 @@ pub fn draw(ui: &mut Ui, p: Peek) {
         Peek::Today => today(ui, a),
         Peek::Weather => {
             let Some(w) = &st.weather else { return };
-            let day = w.days.first().map_or(String::new(), |d| format!("{} / {}", degrees(st, d.1), degrees(st, d.2)));
+            let day = w.days.first().map_or(String::new(), |d| format!("{} / {}", degrees(st, d.low), degrees(st, d.high)));
             head(ui, &mut a, &format!("{}  {}", degrees(st, w.temp), widgets::sky_name(w.sky)), &day);
             ui.text(&format!("{} {}", tr("Feels like"), degrees(st, w.feels)), a.cut_top(20.0), 12.0, 400, c.dim);
-            for (r, (h, t, s, rain)) in a.columns(6, 0.0).into_iter().zip(w.hours.iter().skip(1).step_by(2)) {
-                ui.center(&st.clock(*h as i64 * 60), rect(r.x, r.y + 4.0, r.w, 14.0), 10.5, 400, c.faint);
-                ui.p.text(sky_glyph(*s, (6..21).contains(h)), rect(r.x, r.y + 19.0, r.w, 20.0), Ui::style(15.0, 400, c.text, smooth_compose::Align::Center));
-                ui.center(&degrees(st, *t), rect(r.x, r.y + 40.0, r.w, 16.0), 12.5, 600, c.text);
-                ui.center(&if *rain >= 10.0 { format!("{rain:.0}%") } else { String::new() }, rect(r.x, r.y + 56.0, r.w, 13.0), 10.0, 400, c.accent);
+            for (r, h) in a.columns(6, 0.0).into_iter().zip(w.hours.iter().skip(1).step_by(2)) {
+                ui.center(&st.clock(h.hour as i64 * 60), rect(r.x, r.y + 4.0, r.w, 14.0), 10.5, 400, c.faint);
+                ui.p.text(sky_glyph(h.sky, h.light), rect(r.x, r.y + 19.0, r.w, 20.0), Ui::style(15.0, 400, c.text, smooth_compose::Align::Center));
+                ui.center(&degrees(st, h.temp), rect(r.x, r.y + 40.0, r.w, 16.0), 12.5, 600, c.text);
+                ui.center(&if h.rain >= 10.0 { smooth_core::i18n::percent(h.rain.round()) } else { String::new() }, rect(r.x, r.y + 56.0, r.w, 13.0), 10.0, 400, c.accent);
             }
         }
         Peek::System => {
@@ -125,20 +126,20 @@ pub fn draw(ui: &mut Ui, p: Peek) {
 
 fn today(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
-    head(ui, &mut a, &capital(&long_date(st.today())), "");
+    head(ui, &mut a, &capital(&st.long_date(st.today())), "");
     let list = st.agenda(st.today());
     if list.is_empty() {
         ui.text(tr("Nothing planned"), a.cut_top(ROW), 12.5, 400, c.dim);
     }
     // What is still to come matters more than what is over.
-    let over = |e: &(i64, i64, String, String, Option<usize>)| e.1.max(e.0) < st.now;
+    let over = |e: &Entry| e.1.max(e.0) < st.now;
     let from = list.iter().take_while(|e| over(e)).count().min(list.len().saturating_sub(EVENTS));
     for e in list.iter().skip(from).take(EVENTS) {
         let mut r = a.cut_top(ROW);
         let col = if over(e) { c.faint } else { c.accent };
         ui.p.fill(rect(r.x, r.y + 6.0, 3.0, r.h - 12.0), 1.5, col);
         r.cut_left(11.0);
-        let when = if e.1 - e.0 >= 86400 { tr("All day").to_string() } else { clock(minutes(e.0), st.h24()) };
+        let when = if e.1 - e.0 >= 86400 { tr("All day").to_string() } else { st.clock(minutes(e.0)) };
         ui.text(&when, r.cut_left(60.0), 12.5, 600, c.dim);
         ui.text(&e.2, r, 12.5, 400, if over(e) { c.dim } else { c.text });
     }
@@ -158,7 +159,7 @@ fn widget(ui: &mut Ui, mut a: Rect, i: Island) {
     match i {
         Island::Memory => {
             head(ui, &mut a, tr("Memory"), &format!("{} / {}", bytes(s.mem_used), bytes(s.mem_total)));
-            widgets::few(ui, a, true, FEW, ROW);
+            widgets::few(ui, a, By::Memory, FEW, ROW);
         }
         Island::Cpu => {
             head(ui, &mut a, tr("Processor"), &percent(s.cpu));
@@ -168,7 +169,7 @@ fn widget(ui: &mut Ui, mut a: Rect, i: Island) {
             }
             ui.p.chart(a.cut_top(42.0), &h, 1.8, load_color(&c, s.cpu), true);
             a.cut_top(8.0);
-            widgets::few(ui, a, false, FEW, ROW);
+            widgets::few(ui, a, By::Cpu, FEW, ROW);
         }
         Island::Disk => {
             head(ui, &mut a, tr("Disks"), tr("free"));
@@ -180,8 +181,8 @@ fn widget(ui: &mut Ui, mut a: Rect, i: Island) {
         }
         Island::Network => {
             head(ui, &mut a, if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, "");
-            line(ui, a.cut_top(ROW), tr("Download"), &speed(s.down));
-            line(ui, a.cut_top(ROW), tr("Upload"), &speed(s.up));
+            line(ui, a.cut_top(ROW), tr("Download"), &speed(&st.cfg.bar, s.down));
+            line(ui, a.cut_top(ROW), tr("Upload"), &speed(&st.cfg.bar, s.up));
         }
         Island::Ai => {
             head(ui, &mut a, tr("AI limits"), "");
